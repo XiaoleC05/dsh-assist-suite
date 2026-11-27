@@ -28,7 +28,7 @@
   },
   "scripts": {
     "test": "node --test --test-force-exit \"test/*.test.js\"",
-    "check": "node --check index.js && node --check client.js && node --check lib/config.js && node --check lib/key.js && node --check lib/asr.js && node --check lib/errors.js && node --check lib/prompts.js && node --check lib/chat.js && node --check lib/voice.js && node --check lib/optimize.js && node --check lib/routes.js && node --check lib/keyring.js && node --check lib/keycheck.js"
+    "check": "node --check index.js && node --check ../client-sources/pro-prompt.js && node --check lib/config.js && node --check lib/key.js && node --check lib/asr.js && node --check lib/errors.js && node --check lib/prompts.js && node --check lib/chat.js && node --check lib/voice.js && node --check lib/optimize.js && node --check lib/routes.js && node --check lib/keyring.js && node --check lib/keycheck.js"
   },
   "keywords": [
     "deepseek-harness",
