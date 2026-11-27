@@ -64,8 +64,12 @@ test("defaults are defensive and observe-only", () => {
   assert.equal(HARNESS_CRITIC_MAX_TOKENS, 1024);
   assert.equal(HARNESS_CRITIC_TEMPERATURE, 0);
   assert.deepEqual(config.warnings, []);
+  // The default is the checkout binary when one is shipped, otherwise the
+  // PATH-resolved command; a bundled tree ships none, so the fallback is the
+  // truthful expectation here. Branch coverage lives in its own case below.
+  assert.equal(config.binaryPath, defaultCrispBin("win32"));
   assert.ok(config.binaryPath.endsWith("crisp.exe"));
-  assert.ok(config.binaryPath.startsWith(REPO_ROOT));
+  if (path.isAbsolute(config.binaryPath)) assert.ok(config.binaryPath.startsWith(REPO_ROOT));
 });
 
 test("non-object config is tolerated", () => {
