@@ -873,8 +873,12 @@ test('production host code stays offline and the client half is a read-only same
   assert.doesNotMatch(client, /\binnerHTML\b|dangerouslySetInnerHTML/, 'panel must render untrusted text as React children')
   assert.doesNotMatch(client, /<iframe|createElement\(['"]iframe/, 'no iframe transport is allowed')
   assert.match(client, /inject:\s*\[\s*'slots'\s*,\s*'locale'\s*,\s*'layout'\s*\]/, 'client inject list changed')
-  assert.match(client, /name:\s*'sidebar\.panellist'[\s\S]{0,120}id:\s*'confluence'[\s\S]{0,120}order:\s*30/)
-  assert.match(client, /name:\s*'main'[\s\S]{0,120}key:\s*'confluence'/)
+  // The integrated hub owns the sidebar entry and the main area, so the member
+  // publishes exactly one tab page and registers no slot of its own.
+  assert.match(client, /pages\.push\(\{\s*id:\s*'confluence',\s*labelKey:\s*'panel'/, 'the hub page registration changed')
+  assert.match(client, /component:\s*ConfluencePage/, 'the hub page must render the Confluence panel')
+  assert.doesNotMatch(client, /name:\s*'sidebar\.panellist'/, 'the hub owns the sidebar entry')
+  assert.doesNotMatch(client, /name:\s*'main'/, 'the hub owns the main area')
   // v0.4.0: three read-only views, seven routes, no retired overview route.
   assert.match(client, /高级记忆 \/ Confluence memory/, 'the panel title must stay the Confluence memory title')
   for (const tab of ['bus', 'memory', 'profile']) {

@@ -8,10 +8,10 @@
  * plugin object is created, and one plugin that applies all three is registered
  * under the bundle's package name.
  *
- * Sources live in client-sources/ and are the members' own client files.
+ * Sources live in each member package (confluence/client.js, pro-prompt/client.js)\n * plus the bundle's own surfaces in client-sources/.
  * Crisp's page is not composed: the quality gate is off by default and the host
  * side is only applied when config.crisp.enabled is true, so a always-registered
- * status page would be dead UI. Re-add ./client-sources/crisp.js here if the
+ * status page would be dead UI. Re-add ./crisp/client.js here if the
  * gate is turned on permanently.
  *
  * Run after changing any client source:
@@ -27,7 +27,7 @@ const root = dirname(here)
 const packageName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name
 
 const SOURCES = [
-  'client-sources/confluence.js',
+  'confluence/client.js',
   'client-sources/pro-prompt.js',
   'client-sources/restart-row.js',
   'client-sources/hub-assist.js',

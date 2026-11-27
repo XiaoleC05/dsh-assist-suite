@@ -669,8 +669,10 @@ check('client.js: three-tab read-only panel over the same-origin route adapter',
   assert(!/https?:\/\//.test(client), 'client.js must not contain absolute URLs')
   assert(!/\binnerHTML\b|dangerouslySetInnerHTML/.test(client), 'no HTML injection of untrusted text')
   assert(/inject:\s*\[\s*'slots'\s*,\s*'locale'\s*,\s*'layout'\s*\]/.test(client), 'client inject list changed')
-  assert(/name:\s*'sidebar\.panellist'[\s\S]{0,160}id:\s*'confluence'[\s\S]{0,160}order:\s*30/.test(client), 'sidebar entry registration changed')
-  assert(/name:\s*'main'[\s\S]{0,160}key:\s*'confluence'/.test(client), 'keyed main page registration changed')
+  assert(/pages\.push\(\{\s*id:\s*'confluence',\s*labelKey:\s*'panel'/.test(client), 'hub page registration changed')
+  assert(/component:\s*ConfluencePage/.test(client), 'hub page component changed')
+  assert(!/name:\s*'sidebar\.panellist'/.test(client), 'the integrated hub owns the sidebar entry')
+  assert(!/name:\s*'main'/.test(client), 'the integrated hub owns the main area')
   // v0.4.0: three read-only views, seven routes, no retired overview route.
   assert(/高级记忆 \/ Confluence memory/.test(client), 'the panel title must stay the Confluence memory title')
   for (const tab of ['bus', 'memory', 'profile']) {

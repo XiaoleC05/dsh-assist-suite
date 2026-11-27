@@ -34,7 +34,7 @@ crisp:
 ## 维护
 
 - 安装：`plugin_manager install_bundle target=D:/05_Code/dsh-assist-suite`。
-- 改界面：改 `client-sources/<name>.js`，运行 `node scripts/build-client.mjs`，再重载 bundle。
+- 改界面：成员的浏览器半在各自包内（`confluence/client.js`、`pro-prompt/client.js`），bundle 自己的入口页与设置行在 `client-sources/`；改完运行 `node scripts/build-client.mjs`，再重载 bundle。
 - 打开 Crisp：把配置里的 `crisp.enabled` 改为 `true`（需要 `crisp` 可执行文件或 `critic: harness`）。
 - 整体停用：`set_bundle` target=`dsh-assist-suite`，enabled=`false`。
 

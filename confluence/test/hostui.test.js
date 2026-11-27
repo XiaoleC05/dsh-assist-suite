@@ -1713,7 +1713,7 @@ function createClientHarness() {
   return { ctx, registered, injectedOwners, localeRegistrations, effectLabels, panelSelections, reactShim }
 }
 
-test('UI-01 client.js loads through the ModuleLoader and registers locale + both slots', () => {
+test('UI-01 client.js loads through the ModuleLoader, registers locale and publishes the hub page', () => {
   const definition = loadClientDefinition()
   assert.equal(definition.id, 'dsh-confluence')
   assert.equal(typeof definition.factory, 'function')
@@ -1728,24 +1728,20 @@ test('UI-01 client.js loads through the ModuleLoader and registers locale + both
   assert.equal(typeof moduleValue.apply, 'function')
   moduleValue.apply(harness.ctx)
 
-  assert.deepEqual(harness.injectedOwners.sort(), ['main', 'sidebar.panellist'])
-  assert.equal(harness.registered.length, 2)
+  // The integrated hub owns the sidebar entry and the main area; the member only
+  // publishes the tab content the hub renders.
+  assert.deepEqual([...harness.injectedOwners], [])
+  assert.equal(harness.registered.length, 0)
+  assert.equal(moduleValue.pages.length, 1)
 
-  const rail = harness.registered.find((record) => record.definition.name === 'sidebar.panellist')
-  assert.ok(rail !== undefined)
-  assert.equal(rail.definition.id, 'confluence')
-  assert.equal(rail.definition.order, 30)
-  assert.equal(rail.definition.locale, 'confluence')
-  assert.equal(rail.definition.label(), 'Confluence')
-
-  const main = harness.registered.find((record) => record.definition.name === 'main')
-  assert.ok(main !== undefined)
-  assert.equal(main.definition.key, 'confluence')
-  assert.equal(main.definition.locale, 'confluence')
-  const injectedProps = main.definition.inject()
-  assert.equal(typeof injectedProps.t, 'function')
-  assert.equal(typeof injectedProps.closePanel, 'function')
-  injectedProps.closePanel()
+  const page = moduleValue.pages[0]
+  assert.equal(page.id, 'confluence')
+  assert.equal(page.labelKey, 'panel')
+  assert.equal(page.locale, 'confluence')
+  assert.equal(typeof page.component, 'function')
+  const pageProps = page.props()
+  assert.equal(typeof pageProps.closePanel, 'function')
+  pageProps.closePanel()
   assert.deepEqual(harness.panelSelections, [null])
 
   assert.equal(harness.localeRegistrations.length, 1)
@@ -1918,8 +1914,11 @@ test('UI-04 client.js parses in the ModuleLoader sandbox and tolerates missing s
  * every data view is exercised as a pure renderer.
  */
 function renderMainPage(definition, harness, initialData) {
-  definition.factory(() => harness.reactShim).apply(harness.ctx)
-  const main = harness.registered.find((record) => record.definition.name === 'main')
+  const moduleValue = definition.factory(() => harness.reactShim)
+  moduleValue.apply(harness.ctx)
+  const page = moduleValue.pages[0]
+  assert.ok(page !== undefined, 'the client must publish its hub page')
+  assert.equal(typeof page.component, 'function')
   const dictionaries = harness.localeRegistrations[0].dictionaries.en
   const t = (key, params) => {
     let text = typeof dictionaries[key] === 'string' ? dictionaries[key] : key
@@ -1930,7 +1929,8 @@ function renderMainPage(definition, harness, initialData) {
     }
     return text
   }
-  const tree = main.component({ t, closePanel: () => {}, initialData })
+  const injected = typeof page.props === 'function' ? page.props() : {}
+  const tree = page.component({ ...injected, t, initialData })
   return { tree, serialized: JSON.stringify(tree) }
 }
 
@@ -2225,12 +2225,14 @@ test('UI-10 the profile tab renders the empty persona and style states before an
   assert.equal(serialized.includes('0 sections · 0 facts · 0 style rules'), true)
 })
 
-test('UI-05 the registered page renders the three-tab chrome without data requests', () => {
+test('UI-05 the published hub page renders the three-tab chrome without data requests', () => {
   const definition = loadClientDefinition()
   const harness = createClientHarness()
-  definition.factory(() => harness.reactShim).apply(harness.ctx)
-  const main = harness.registered.find((record) => record.definition.name === 'main')
-  assert.equal(typeof main.component, 'function')
+  const moduleValue = definition.factory(() => harness.reactShim)
+  moduleValue.apply(harness.ctx)
+  const page = moduleValue.pages[0]
+  assert.equal(typeof page.component, 'function')
+  const main = { component: page.component }
 
   // No effects run in the shim, so this is the loading phase: header, tabs and footer
   // render without any data request (the single fetch stays in effects).
