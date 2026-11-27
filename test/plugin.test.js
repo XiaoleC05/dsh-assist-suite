@@ -48,7 +48,7 @@ function fakeContext(serviceOverrides = {}) {
     logger: { info() {}, warn() {}, error() {} },
     fiber: { entry: { id: 'assist-core' } },
   }
-  return { ctx, tools, skills, events, routes }
+  return { ctx, tools, skills, events, routes, services }
 }
 
 test('the fused entry registers the memory tools, panel routes, input routes and restart routes', async () => {
@@ -112,6 +112,36 @@ test('the restart status route answers desktop facts through the resource handle
   assert.equal(typeof payload.platform, 'string')
 })
 
+test('a credential seam that activates after the plugin still reaches the status route', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+
+  // Cordis activates service fibers asynchronously, so the seam can appear after
+  // the plugin was applied; the key ring resolves it per call instead of capturing it.
+  harness.services.credentials = {
+    async describe() { return { configured: true, source: 'file', writable: true, masked: 'sk-abc…3456' } },
+    async resolve() { return { value: 'sk-live-key-123456', source: 'file' } },
+    async set() {},
+    async unset() {},
+  }
+
+  const route = harness.routes.get('/pro-prompt/status')
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  await route.handler({ method: 'GET', headers: {} }, response)
+  const payload = JSON.parse(response.body)
+  assert.equal(payload.data.configured, true, 'the key must resolve through the late seam')
+  assert.equal(payload.data.key.stored, true)
+  assert.equal(payload.data.key.available, true)
+  assert.equal(payload.data.key.sourceLabel, '凭据存储')
+  assert.equal(response.body.includes('sk-live-key-123456'), false, 'the status must not leak the key')
+})
+
 test('the quality gate hooks the model stream only when enabled', async () => {
   const harness = fakeContext()
   await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: true } })
@@ -124,3 +154,4 @@ test('modules tolerate a profile without a web server, tools or skills service',
   const ctx = { get: () => undefined, on: () => () => {}, effect: (fn) => fn(), logger: { info() {}, warn() {}, error() {} } }
   assert.doesNotThrow(() => plugin.apply(ctx, { confluence: {}, proPrompt: {} }))
 })
+

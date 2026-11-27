@@ -77,17 +77,30 @@ export const SOURCE_LABELS = Object.freeze({
 export class Keyring {
   /**
    * @param {object} [options]
-   * @param {object|null} [options.credentials] - ctx.credentials, when mounted
+   * @param {object|null|Function} [options.credentials] - ctx.credentials, or a getter re-read per call
    * @param {string} [options.refName] - configured reference name
    * @param {{save: Function, clear: Function, has?: Function}} [options.fallback] - config-editor port
    * @param {Function} [options.log]
    */
   constructor(options) {
     const source = options !== null && typeof options === 'object' ? options : {};
-    this.credentials = source.credentials !== null && typeof source.credentials === 'object' ? source.credentials : null;
+    // The credential seam is resolved per call, never captured: Cordis activates
+    // service fibers asynchronously, so a plugin applied in the same pass can see
+    // `ctx.get('credentials')` as undefined and would otherwise lose the store for
+    // the whole process lifetime (that race is what made the panel report a
+    // missing key while the store held it).
+    this.credentialsOf = typeof source.credentials === 'function'
+      ? source.credentials
+      : () => (source.credentials !== null && typeof source.credentials === 'object' ? source.credentials : null);
     this.ref = resolveKeyRef(source.refName);
     this.fallback = source.fallback !== null && typeof source.fallback === 'object' ? source.fallback : null;
     this.log = typeof source.log === 'function' ? source.log : () => {};
+  }
+
+  /** The credential seam as it exists right now, or null when it is not mounted. */
+  get credentials() {
+    const current = this.credentialsOf();
+    return current !== null && typeof current === 'object' ? current : null;
   }
 
   /** Whether the credential seam can store and describe this reference. */
@@ -121,9 +134,10 @@ export class Keyring {
       stored: false,
       masked: '',
     };
-    if (!this.available) return base;
+    const credentials = this.credentials;
+    if (credentials === null || !this.available) return base;
     try {
-      const info = await this.credentials.describe(this.ref);
+      const info = await credentials.describe(this.ref);
       if (info === null || typeof info !== 'object') return base;
       const stored = info.source === 'file' || typeof info.masked === 'string';
       return {
@@ -147,13 +161,14 @@ export class Keyring {
    * @returns {Promise<string>} the stored key, or ''
    */
   async readStored() {
-    if (!this.available) return '';
+    const credentials = this.credentials;
+    if (credentials === null || !this.available) return '';
     try {
-      const info = await this.credentials.describe(this.ref);
+      const info = await credentials.describe(this.ref);
       if (info === null || typeof info !== 'object' || info.configured !== true) return '';
       const stored = info.source === 'file' || typeof info.masked === 'string';
       if (!stored) return '';
-      const resolved = await this.credentials.resolve(this.ref);
+      const resolved = await credentials.resolve(this.ref);
       if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
       return resolved.value.trim().slice(0, MAX_KEY_CHARS);
     } catch (error) {
@@ -164,9 +179,10 @@ export class Keyring {
 
   /** Any value the credential seam resolves, including ambient layers. */
   async readAmbient() {
-    if (!this.available) return '';
+    const credentials = this.credentials;
+    if (credentials === null || !this.available) return '';
     try {
-      const resolved = await this.credentials.resolve(this.ref);
+      const resolved = await credentials.resolve(this.ref);
       if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
       return resolved.value.trim().slice(0, MAX_KEY_CHARS);
     } catch {
@@ -182,9 +198,10 @@ export class Keyring {
   async save(value) {
     const normalized = normalizeKeyInput(value);
     if (!normalized.ok) throw new KeyringError(normalized.error, 'KEY_INVALID', 400);
-    if (this.available) {
+    const credentials = this.credentials;
+    if (this.available && credentials !== null) {
       try {
-        await this.credentials.set(this.ref, normalized.key);
+        await credentials.set(this.ref, normalized.key);
         this.log('info', 'pro-prompt.keyring-saved', { ref: this.ref, sink: 'credentials' });
         return { sink: 'credentials' };
       } catch (error) {
@@ -210,9 +227,10 @@ export class Keyring {
   /** Remove the key from every writable layer this process owns. */
   async clear() {
     const cleared = [];
-    if (this.available) {
+    const credentials = this.credentials;
+    if (this.available && credentials !== null) {
       try {
-        await this.credentials.unset(this.ref);
+        await credentials.unset(this.ref);
         cleared.push('credentials');
       } catch (error) {
         const detail = safeMessage(error instanceof Error ? error.message : error);

@@ -216,7 +216,8 @@ export function apply(ctx, rawConfig) {
   // One SiliconFlow key covers both ASR and chat. The sidebar writes it through
   // the credential seam; the profile config editor is the fallback sink.
   const keyring = new Keyring({
-    credentials: safeGet(ctx, 'credentials'),
+    // Resolved per operation: the credential seam may activate after this apply.
+    credentials: () => safeGet(ctx, 'credentials'),
     refName: runtimeConfig.apiKeyEnvName,
     fallback: createConfigKeyPort(ctx, runtimeConfig, log),
     log,

@@ -130,3 +130,18 @@ test('a key ring with no write path refuses the save with a stable code', async 
     error => error instanceof KeyringError && error.code === 'KEY_INVALID' && error.status === 400,
   );
 });
+
+test('a credential service that activates late is picked up on the next call', async () => {
+  let current = null;
+  const keyring = new Keyring({ credentials: () => current });
+  const before = await keyring.describe();
+  assert.equal(before.available, false);
+  assert.equal(await keyring.readStored(), '');
+
+  // Cordis activates service fibers asynchronously: the seam appears after apply.
+  current = fakeCredentials({ value: 'sk-late-123456', source: 'file' });
+  const after = await keyring.describe();
+  assert.equal(after.available, true);
+  assert.equal(after.stored, true);
+  assert.equal(await keyring.readStored(), 'sk-late-123456');
+});
