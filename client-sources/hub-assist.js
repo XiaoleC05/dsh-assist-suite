@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
         promptTitle: '输入增强（pro-prompt）',
         promptBody: [
           '输入框左侧两个按钮：语音输入（转写）与提示词优化（润色 / 结构化）。',
-          '面板里可以选择默认优化模式；配置由 profile 提供。',
+          '「输入增强」页可直接填写 SiliconFlow 密钥：保存到 DSH 凭据存储、立即生效，默认优化模式也在那里选择。',
         ],
         crispTitle: '输出质量技能',
         crispBody: [
@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
         promptTitle: 'Input enhancement (pro-prompt)',
         promptBody: [
           'Two buttons left of the composer: voice input (transcription) and prompt optimization (polish / structure).',
-          'The panel lets you pick the default optimization mode; configuration comes from the profile.',
+          'The Input enhancement tab takes the SiliconFlow key directly (stored in the DSH credential store, effective at once) and holds the default mode.',
         ],
         crispTitle: 'Output quality skill',
         crispBody: [

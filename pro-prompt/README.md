@@ -16,9 +16,9 @@ DSH 输入框的独立增强插件：**语音输入** + **提示词优化**。�
 | 提示词优化 | 输入框左侧 ✦ 按钮 | 点击后**直接**调用 `deepseek-ai/DeepSeek-V4.1-Flash` 优化当前输入并替换；无确认弹窗、无中间页 |
 | 语音输入 | 输入框左侧麦克风按钮 | 点一次开始录音，再点一次停止；自动识别 + 润色并插入输入框 |
 | 模式设置 | 左侧栏「输入增强」页 / 右侧栏「增强」页 | 保真润色 / 结构优化；可切换、可设为默认 |
-| 服务状态 | 左侧栏「输入增强」页 / 右侧栏「增强」页 | 显示 SiliconFlow 密钥来源、`Qwen/Qwen3-ASR-1.7B` / `DeepSeek-V4.1-Flash`、最长录音；不显示密钥 |
+| 密钥 | 面板顶部「连接与密钥」 | 粘贴 SiliconFlow 密钥 → 保存并验证（`/v1/models` 探测）；显示来源与脱敏预览，不回显明文；清除后回落到配置/环境 |
 
-配置项全部在侧边栏：左侧栏「输入增强」面板，或右侧栏「增强」页。
+配置项全部在侧边栏：入口页「输入增强」标签，或右侧栏「增强」页；面板结构为 连接与密钥 → 优化模式 → 语音输入 → 提示词优化。
 
 ## 两种模式
 
@@ -47,7 +47,7 @@ DSH 输入框的独立增强插件：**语音输入** + **提示词优化**。�
 
 链路：浏览器录音 → 16 kHz 单声道 PCM16 WAV → `/pro-prompt/voice/process` → SiliconFlow `Qwen/Qwen3-ASR-1.7B` → SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash` → 插入输入框。
 
-- **密钥**：一把 SiliconFlow 密钥，写在 profile 级 `apiKey`；不进入插件仓库。也可用环境变量 `SILICONFLOW_API_KEY`。ASR 与 chat 共用。
+- **密钥**：一把 SiliconFlow 密钥，ASR 与 chat 共用。解析顺序：侧边栏保存（`ctx.credentials`，落在 `$DSH_HOME/.credentials.yaml`）> profile 的 `apiKey` > `apiKeyEnvFile` > 环境变量 `SILICONFLOW_API_KEY` > 凭据提供方的项目/用户 `.env` 层。侧边栏保存前会先探测 `/v1/models`，401/403 直接判为无效且不写入。
 - **模型**：`Qwen/Qwen3-ASR-1.7B`（识别）、`deepseek-ai/DeepSeek-V4.1-Flash`（润色/优化）。
 - **识别参数**：`language=zh`；SiliconFlow 的音频转写接口负责标点/文本整理。
 - **音频**：只在识别时临时经内存发送，不落盘、不保存历史。
@@ -140,7 +140,7 @@ New-Item -ItemType Junction -Path "$profile\node_modules\pro-prompt" -Target $pl
 
 | 字段 | 说明 |
 | --- | --- |
-| `apiKey` | SiliconFlow 密钥；默认空，推荐写在 profile 级配置，**不要提交真实密钥** |
+| `apiKey` | SiliconFlow 密钥；默认空，推荐在侧边栏填写（存凭据存储）。写在 profile 里时优先级低于侧边栏保存值，**不要提交真实密钥** |
 | `apiKeyEnvName` | 默认 `SILICONFLOW_API_KEY` |
 | `asrApiBase` / `asrModel` | `https://api.siliconflow.cn/v1` / `Qwen/Qwen3-ASR-1.7B` |
 | `polishModel` | `deepseek-ai/DeepSeek-V4.1-Flash`（SiliconFlow 润色/优化） |
@@ -156,9 +156,9 @@ New-Item -ItemType Junction -Path "$profile\node_modules\pro-prompt" -Target $pl
 - **没有**模板库、提示词预置、最近使用、语音历史。
 - **没有** `$DSH_HOME/storages/pro-prompt/`；插件不创建存储目录。
 - 唯一可能持久化的偏好是“默认模式”，写入**已有**的 profile 配置（`configEditor`），不是新文件；配置编辑器不可用时只在本次运行生效，并在 UI 说明。
-- SiliconFlow 密钥写在 profile 级 `cordis.patch.yml` 的 `apiKey`，不进入插件仓库，也不创建新的密钥文件。
+- SiliconFlow 密钥默认存入 DSH 凭据存储（`ctx.credentials`，`SILICONFLOW_API_KEY`），不进入插件仓库、不写插件自己的文件；凭据服务缺失时回退为写 profile 的 `proPrompt.apiKey`（并在 UI 说明只对本次运行立即生效的风险）。
 - 浏览器不保存提示词/音频；客户端启动时清理旧 Prompt Studio 的两个 localStorage 键。
-- 密钥只在 Host 进程内读取，浏览器只拿到“是否配置/来源”。
+- 密钥只在 Host 进程内读取，浏览器只拿到“是否配置/来源/脱敏预览”。
 
 ## 从旧 Prompt Studio 迁移
 
@@ -166,7 +166,7 @@ New-Item -ItemType Junction -Path "$profile\node_modules\pro-prompt" -Target $pl
 
 - 模板库与模糊搜索（`lib/templates.js`、模板路由、模板 UI、starter templates）
 - 提示词预置与模板编辑/保存/删除
-- 语音历史（localStorage）与 Key 配置 UI
+- 语音历史（localStorage）；旧版把 Key 写进插件配置的 UI（现改为凭据存储 + 保存前校验）
 - 旧优化器的 DSH LLM 路由、风格/输出语言选择、本地回退、provider/model 配置
 
 保留/升级：
@@ -195,7 +195,9 @@ npm test
 index.js                 Host 入口：配置、Key 解析、服务与路由装配
 client.js                浏览器半：输入框按钮、录音、侧边栏
 lib/config.js            配置归一化与边界
-lib/key.js               profile 配置 / 环境变量只读 Key 解析
+lib/key.js               密钥解析（凭据存储 > 配置 > .env 文件 > 环境变量 > ambient）
+lib/keyring.js           侧边栏密钥读写（ctx.credentials 优先，configEditor 回退）
+lib/keycheck.js          保存前密钥探测（SiliconFlow /v1/models）
 lib/asr.js               SiliconFlow Qwen3-ASR-1.7B 转写适配
 lib/prompts.js           内置语音提示词 + 完整提示词构建/审查
 lib/chat.js              SiliconFlow DeepSeek-V4.1-Flash 润色/优化客户端

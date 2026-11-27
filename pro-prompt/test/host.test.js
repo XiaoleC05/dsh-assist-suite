@@ -191,7 +191,7 @@ test('the key route writes through the credential service and the resolver prefe
 
     const status = await h.call('GET', '/pro-prompt/status');
     assert.equal(status.json().data.key.stored, true);
-    assert.equal(status.json().data.sourceLabel, '侧边栏保存');
+    assert.equal(status.json().data.sourceLabel, '凭据存储');
 
     const cleared = await h.call('DELETE', '/pro-prompt/key');
     assert.equal(cleared.statusCode, 200);

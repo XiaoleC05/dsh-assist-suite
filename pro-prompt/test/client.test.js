@@ -3,18 +3,77 @@ import { test } from 'node:test';
 
 import { AGENT_CONSTRAINTS as HOST_CONSTRAINTS } from '../lib/prompts.js';
 
+// A minimal React stand-in: element objects plus a sequential hook runtime, so
+// one render pass through the real components can be inspected without a DOM.
+const hooks = { values: [], index: 0 };
+const ReactStub = {
+  Fragment: Symbol('Fragment'),
+  createElement(type, props, ...children) {
+    const merged = { ...(props || {}) };
+    if (children.length === 1) merged.children = children[0];
+    else if (children.length > 1) merged.children = children;
+    return { type, props: merged, children };
+  },
+  useState(initial) {
+    const slot = hooks.index;
+    hooks.index += 1;
+    if (!(slot in hooks.values)) hooks.values[slot] = typeof initial === 'function' ? initial() : initial;
+    const setter = (next) => { hooks.values[slot] = typeof next === 'function' ? next(hooks.values[slot]) : next; };
+    return [hooks.values[slot], setter];
+  },
+  useRef(initial) {
+    const slot = hooks.index;
+    hooks.index += 1;
+    if (!(slot in hooks.values)) hooks.values[slot] = { current: initial };
+    return hooks.values[slot];
+  },
+  useEffect() {},
+  useCallback(callback) { return callback; },
+  useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
+};
+const ReactDomStub = { createPortal() { return null; } };
+
+function resetHooks() {
+  hooks.values = [];
+  hooks.index = 0;
+}
+
+function walk(node, visit) {
+  if (node === null || node === undefined || node === false) return;
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, visit);
+    return;
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    visit({ text: String(node) });
+    return;
+  }
+  if (typeof node.type === 'function') {
+    if (node.type === ReactStub.Fragment) {
+      walk(node.children, visit);
+      return;
+    }
+    visit(node);
+    walk(node.type(node.props || {}), visit);
+    return;
+  }
+  visit(node);
+  walk(node.children, visit);
+}
+
 let captured = null;
 globalThis.window = {
-  __ModuleLoader__: {
-    load(definition) { captured = definition; },
-  },
+  __ModuleLoader__: { load(definition) { captured = definition; } },
   isSecureContext: true,
   localStorage: { removeItem() {} },
 };
-await import('../client.js');
+globalThis.document = {
+  querySelector() { return null; },
+  createElement() { return { dataset: {}, textContent: '' }; },
+  head: { appendChild() {} },
+};
+await import('../../client-sources/pro-prompt.js');
 
-const ReactStub = { Fragment: Symbol('Fragment'), createElement() { return null; } };
-const ReactDomStub = { createPortal() { return null; } };
 const plugin = captured.factory(function requireStub(name) {
   if (name === 'react') return ReactStub;
   if (name === 'react-dom') return ReactDomStub;
@@ -22,10 +81,34 @@ const plugin = captured.factory(function requireStub(name) {
 });
 const browser = plugin.__test;
 
-test('the browser half is named pro-prompt and exposes Chinese copy', () => {
+function jsonResponse(data) {
+  return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
+function keyView(patch) {
+  return {
+    ref: 'SILICONFLOW_API_KEY',
+    available: true,
+    canSave: true,
+    writable: true,
+    stored: false,
+    masked: '',
+    configured: false,
+    source: 'none',
+    sourceLabel: '未配置',
+    asrConfigured: false,
+    asrSource: 'none',
+    asrSourceLabel: '未配置',
+    ...patch,
+  };
+}
+
+test('the browser half keeps the Chinese copy and the host constraint titles in sync', () => {
   assert.equal(captured.id, 'pro-prompt');
   assert.equal(browser.STRINGS.panelTitle, '输入增强');
-  assert.equal(browser.STRINGS.tabGuideTitle, '输入增强');
+  assert.equal(browser.STRINGS.sectionKey, '连接与密钥');
+  assert.equal(browser.STRINGS.keySave, '保存并验证');
+  assert.equal(browser.STRINGS.keyClearConfirm, '确认清除');
   assert.equal(browser.MODES[0].name, '结构优化');
   assert.equal(browser.MODES[1].name, '保真润色');
   assert.equal(browser.AGENT_CONSTRAINTS.length, 9);
@@ -81,46 +164,77 @@ test('applyComposerText replaces, inserts at the cursor, and falls back to appen
   assert.equal(browser.applyComposerText(busy, 'old', 'voice', 'replace'), true);
 });
 
-test('the studio loads the server default mode and only treats explicit changes as touched', async () => {
+test('the studio loads the status, keeps the key view, and saves then clears a key', async () => {
   const calls = [];
   globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    const body = String(url).endsWith('/status')
-      ? { ok: true, data: { configured: true, defaultMode: 'structure', asrConfigured: true, asrModel: 'Qwen/Qwen3-ASR-1.7B', asrProvider: 'SiliconFlow', asrSource: 'config', asrSourceLabel: 'SiliconFlow', polishModel: 'deepseek-ai/DeepSeek-V4.1-Flash', language: 'zh', maxSeconds: 60, sourceLabel: 'SiliconFlow' } }
-      : { ok: true, data: { mode: 'faithful', persisted: true } };
-    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    const path = String(url);
+    calls.push({ path, options: options || {} });
+    if (path.endsWith('/status')) {
+      return jsonResponse({
+        ok: true,
+        data: {
+          configured: false,
+          source: 'none',
+          sourceLabel: '未配置',
+          asrConfigured: false,
+          asrModel: 'Qwen/Qwen3-ASR-1.7B',
+          polishModel: 'deepseek-ai/DeepSeek-V4.1-Flash',
+          language: 'zh',
+          maxSeconds: 60,
+          defaultMode: 'structure',
+          defaultPersisted: true,
+          key: keyView({}),
+        },
+      });
+    }
+    if (path.endsWith('/key') && options.method === 'POST') {
+      return jsonResponse({ ok: true, data: keyView({ stored: true, masked: 'sk-abc…3456', configured: true, source: 'keyring', sourceLabel: '凭据存储', asrConfigured: true, verified: true, sink: 'credentials' }) });
+    }
+    if (path.endsWith('/key') && options.method === 'DELETE') {
+      return jsonResponse({ ok: true, data: { ...keyView({}), stored: false, cleared: ['credentials'] } });
+    }
+    if (path.endsWith('/default-mode')) {
+      return jsonResponse({ ok: true, data: { mode: 'faithful', persisted: true } });
+    }
+    return jsonResponse({ ok: false, error: { code: 'UNEXPECTED', message: 'unexpected ' + path } });
   };
-  const studio = browser.createStudio({ openSidebar: () => ({ ok: true }) });
+
+  const studio = browser.createStudio();
   await studio.ensureLoaded();
   let state = studio.getSnapshot();
   assert.equal(state.status, 'ready');
+  assert.equal(state.server.configured, false);
+  assert.equal(state.mode, 'structure');
+  assert.equal(state.key.canSave, true);
+  assert.equal(state.key.stored, false);
+  assert.equal(calls[0].options.credentials, 'same-origin');
+
+  const saved = await studio.saveKey('sk-abcdef123456');
+  assert.equal(saved.verified, true);
+  state = studio.getSnapshot();
+  assert.equal(state.key.stored, true);
+  assert.equal(state.key.masked, 'sk-abc…3456');
   assert.equal(state.server.configured, true);
   assert.equal(state.server.asrConfigured, true);
-  assert.equal(state.server.asrModel, 'Qwen/Qwen3-ASR-1.7B');
-  assert.equal(state.server.asrProvider, 'SiliconFlow');
-  assert.equal(state.server.defaultMode, 'structure');
-  assert.equal(state.mode, 'structure');
+  assert.equal(state.server.sourceLabel, '凭据存储');
 
-  studio.setMode('faithful');
-  state = studio.getSnapshot();
-  assert.equal(state.mode, 'faithful');
+  const post = calls.find(call => call.path.endsWith('/key') && call.options.method === 'POST');
+  assert.match(String(post.options.body), /"apiKey":"sk-abcdef123456"/);
+  assert.match(String(post.options.body), /"verify":true/);
 
-  const saved = await studio.setDefaultMode('faithful');
-  assert.equal(saved.persisted, true);
+  const cleared = await studio.clearKey();
+  assert.deepEqual(cleared.cleared, ['credentials']);
   state = studio.getSnapshot();
-  assert.equal(state.defaultMode, 'faithful');
-  assert.equal(state.server.defaultMode, 'faithful');
-  assert.equal(calls[0].options.credentials, 'same-origin');
-  assert.equal(calls[1].options.method, 'POST');
-  assert.match(String(calls[1].options.body), /faithful/);
+  assert.equal(state.key.stored, false);
+  assert.equal(state.server.configured, false);
+
+  const mode = await studio.setDefaultMode('faithful');
+  assert.equal(mode.persisted, true);
+  assert.equal(studio.getSnapshot().defaultMode, 'faithful');
 });
 
-test('apply registers the left-sidebar entry, main page, right tab, and composer controls without throwing', async () => {
-  globalThis.document = {
-    querySelector() { return null; },
-    createElement() { return { dataset: {}, textContent: '' }; },
-    head: { appendChild() {} },
-  };
+test('apply publishes the hub page, the right tab, and the composer controls', async () => {
+  globalThis.fetch = async () => jsonResponse({ ok: true, data: { configured: false, defaultMode: 'structure', key: keyView({}) } });
   const tabs = [];
   const registrations = [];
   const injections = [];
@@ -129,14 +243,7 @@ test('apply registers the left-sidebar entry, main page, right tab, and composer
     slots: {
       inject(key, callback) {
         injections.push(key);
-        const result = callback();
-        // The main-area slot takes a generator so it can yield one or more
-        // registrations; drain it the way the client slot runtime does.
-        if (result !== null && typeof result === 'object' && typeof result.next === 'function') {
-          let step = result.next();
-          while (step.done !== true) step = result.next();
-        }
-        return result;
+        return callback();
       },
       register(definition, component) {
         registrations.push({ definition, component });
@@ -149,64 +256,78 @@ test('apply registers the left-sidebar entry, main page, right tab, and composer
         return function () {};
       },
     },
-    sidebarRight: { openTabIn() {}, openTab() {} },
     effect(callback) { return callback(); },
   };
   await plugin.apply(ctx);
+  assert.equal(plugin.pages.length, 1);
+  assert.equal(plugin.pages[0].id, 'pro-prompt');
+  assert.equal(plugin.pages[0].labelKey, 'panelTitle');
+  assert.equal(typeof plugin.pages[0].component, 'function');
+  assert.equal(typeof plugin.pages[0].props().studio, 'object');
+
   assert.equal(tabs.length, 1);
   assert.equal(tabs[0].id, 'pro-prompt');
   assert.equal(tabs[0].kind, 'proPrompt');
   assert.equal(tabs[0].title(), '增强');
-  assert.deepEqual(injections, ['sidebar.panellist', 'main', 'sidebar.right.pane.tab', 'conversation.input.left']);
-  assert.equal(registrations.length, 4);
-  assert.equal(registrations[0].definition.name, 'sidebar.panellist');
-  assert.equal(registrations[0].definition.id, 'pro-prompt');
-  assert.equal(registrations[0].definition.order, 35);
-  assert.equal(typeof registrations[0].definition.label, 'function');
-  assert.equal(registrations[1].definition.name, 'main');
-  assert.equal(registrations[1].definition.key, 'pro-prompt');
-  assert.equal(typeof registrations[1].definition.inject, 'function');
-  assert.equal(registrations[2].definition.key, 'pro-prompt');
-  assert.equal(registrations[3].definition.id, 'pro-prompt');
-  assert.equal(registrations[3].definition.order, 20);
+  assert.deepEqual(injections, ['sidebar.right.pane.tab', 'conversation.input.left']);
+  assert.equal(registrations.length, 2);
+  assert.equal(registrations[0].definition.name, 'sidebar.right.pane.tab');
+  assert.equal(registrations[0].definition.key, 'pro-prompt');
+  assert.equal(registrations[1].definition.name, 'conversation.input.left');
+  assert.equal(registrations[1].definition.order, 20);
 });
 
-test('apply registers the left sidebar and main page without the right-tab service', async () => {
-  globalThis.document = {
-    querySelector() { return null; },
-    createElement() { return { dataset: {}, textContent: '' }; },
-    head: { appendChild() {} },
-  };
-  const registrations = [];
-  const injections = [];
-  const ctx = {
-    locale: { register() {}, bind() { return function () { return undefined; }; } },
-    slots: {
-      inject(key, callback) {
-        injections.push(key);
-        const result = callback();
-        if (result !== null && typeof result === 'object' && typeof result.next === 'function') {
-          let step = result.next();
-          while (step.done !== true) step = result.next();
-        }
-        return result;
-      },
-      register(definition, component) {
-        registrations.push({ definition, component });
-        return function () {};
-      },
+test('the panel renders the key card first, then mode, voice, and optimize cards', async () => {
+  globalThis.fetch = async () => jsonResponse({
+    ok: true,
+    data: {
+      configured: false,
+      asrConfigured: false,
+      asrModel: 'Qwen/Qwen3-ASR-1.7B',
+      polishModel: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      language: 'zh',
+      maxSeconds: 60,
+      defaultMode: 'structure',
+      defaultPersisted: true,
+      key: keyView({}),
     },
-    get() { throw new Error('service not injected'); },
+  });
+  const ctx = {
+    locale: { register() {}, bind() { return function (key) { return browser.STRINGS[key]; }; } },
+    slots: { inject(key, callback) { return callback(); }, register() { return function () {}; } },
     effect(callback) { return callback(); },
   };
   await plugin.apply(ctx);
-  assert.deepEqual(injections, ['sidebar.panellist', 'main', 'conversation.input.left']);
-  assert.equal(registrations.length, 3);
-  assert.equal(registrations[0].definition.name, 'sidebar.panellist');
-  assert.equal(registrations[0].definition.id, 'pro-prompt');
-  assert.equal(registrations[1].definition.name, 'main');
-  assert.equal(registrations[1].definition.key, 'pro-prompt');
-  assert.equal(registrations[2].definition.name, 'conversation.input.left');
-  assert.equal(registrations[2].definition.id, 'pro-prompt');
-  assert.equal(registrations[2].definition.order, 20);
+  const page = plugin.pages[plugin.pages.length - 1];
+  const studio = page.props().studio;
+  await studio.ensureLoaded();
+  resetHooks();
+  const tree = ReactStub.createElement(page.component, { studio, t: key => browser.STRINGS[key] || key });
+
+  const texts = [];
+  const elements = [];
+  walk(tree, node => { if (node.text !== undefined) texts.push(node.text); else elements.push(node); });
+
+  const cardTitles = elements
+    .filter(node => node.type === 'h2' && (node.props.className === 'pp-card-title'))
+    .map(node => node.children.join(''));
+  assert.deepEqual(cardTitles, ['连接与密钥', '优化模式', '语音输入', '提示词优化']);
+
+  const cards = elements.filter(node => node.type === 'section'
+    && typeof node.props.className === 'string'
+    && node.props.className.split(' ').includes('pp-card'));
+  assert.equal(cards.length, 4);
+
+  const passwordInput = elements.find(node => node.type === 'input');
+  assert.equal(passwordInput.props.type, 'password');
+  assert.equal(passwordInput.props.placeholder, browser.STRINGS.keyPlaceholder);
+
+  const chips = elements.filter(node => typeof node.props.className === 'string' && node.props.className.startsWith('pp-chip '));
+  assert.ok(chips.length >= 1, 'the header keeps one status chip');
+
+  assert.ok(texts.includes('保存并验证'), 'the save action is visible');
+  assert.ok(texts.includes('来源：未配置'), 'the translator interpolates the source placeholder');
+  assert.ok(texts.includes('凭据名：SILICONFLOW_API_KEY'));
+  assert.ok(texts.includes('连接与密钥'));
+  assert.ok(texts.includes('一个 SiliconFlow 密钥同时用于语音识别与提示词优化，保存后立即生效。'));
 });

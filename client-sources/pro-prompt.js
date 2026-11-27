@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
     const TAB_KIND = 'proPrompt';
     const API_BASE = '/pro-prompt';
     const STYLE_ID = PLUGIN_ID + '/client.css';
-    const VERSION = '1.4.0';
+    const VERSION = '1.5.0';
     const LEGACY_STORAGE_KEYS = [
       'dsh.prompt-studio.voice.prefs.v1',
       'dsh.prompt-studio.voice.history.v1',
@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({
       sectionVoice: '语音输入',
       sectionVoiceDesc: '语音识别：SiliconFlow · Qwen/Qwen3-ASR-1.7B；语音润色/优化：SiliconFlow · DeepSeek-V4.1-Flash。',
       voiceMissing: '未配置 SiliconFlow 密钥',
-      voiceMissingHint: '请在 profile 级 cordis.patch.yml 中设置 apiKey（SiliconFlow），用于 Qwen/Qwen3-ASR-1.7B 与 DeepSeek-V4.1-Flash。',
+      voiceMissingHint: '在下方「连接与密钥」中填入 SiliconFlow 密钥：一个密钥同时用于 Qwen/Qwen3-ASR-1.7B 与 DeepSeek-V4.1-Flash。',
       asrModel: '语音识别',
       asrProvider: '识别服务',
       polishModel: '语音润色',
@@ -139,6 +139,36 @@ window.__ModuleLoader__.load({
       noMic: '没有找到可用的麦克风',
       micBusy: '麦克风被其他程序占用',
       modeDefaultBadge: '默认',
+      sectionKey: '连接与密钥',
+      sectionKeyDesc: '一个 SiliconFlow 密钥同时用于语音识别与提示词优化，保存后立即生效。',
+      keyBadgeOn: '已配置',
+      keyBadgeOff: '未配置',
+      keyStoredShort: '已存入凭据存储',
+      keySource: '来源：{source}',
+      keyInputLabel: 'SiliconFlow 密钥',
+      keyPlaceholder: '粘贴 sk- 开头的密钥',
+      keySave: '保存并验证',
+      keySaving: '校验中…',
+      keySaved: '密钥已保存并生效',
+      keySavedUnverified: '密钥已保存，本次未能联网验证',
+      keyClear: '清除',
+      keyClearConfirm: '确认清除',
+      keyCleared: '密钥已清除',
+      keyShow: '显示密钥',
+      keyHide: '隐藏密钥',
+      keyInvalid: '请先输入密钥',
+      keyHint: '密钥写入 DSH 凭据存储（仅当前系统用户可读），不写插件文件、不回显明文；保存后从下一次请求开始生效，无需重启。',
+      keyUnavailable: '当前 profile 没有可用的密钥存储：请在 profile 配置里设置 proPrompt.apiKey。',
+      keyHowTo: '其它配置方式与优先级',
+      keyHowToBody: '也可用环境变量 SILICONFLOW_API_KEY、profile 的 proPrompt.apiKey 或 apiKeyEnvFile。侧边栏保存的值优先级最高，清除后自动回落到这些来源。',
+      keyRefLine: '凭据名：{ref}',
+      sectionModeNote: '立即生效',
+      modeLabel: '当前模式',
+      modelLabel: '优化模型',
+      voiceDetails: '识别与隐私',
+      optimizeDetails: '优化约束（{n} 条）',
+      voiceHintKey: '填入密钥后，输入框左侧麦克风即可录音识别。',
+      optimizeHintKey: '填入密钥后，输入框左侧 ✦ 按钮即可优化当前输入。',
     };
 
     function format(text, params) {
@@ -282,6 +312,7 @@ window.__ModuleLoader__.load({
         maxSeconds: 60,
         defaultMode: 'structure',
         defaultPersisted: true,
+        key: null,
       };
     }
 
@@ -294,6 +325,7 @@ window.__ModuleLoader__.load({
         modeTouched: false,
         defaultMode: 'structure',
         defaultPersisted: true,
+        key: null,
       };
       const listeners = new Set();
       let loading = null;
@@ -373,6 +405,7 @@ window.__ModuleLoader__.load({
         const defaultMode = data.defaultMode === 'structure' ? 'structure' : 'faithful';
         const defaultPersisted = data.defaultPersisted !== false;
         const source = data !== null && typeof data === 'object' ? data : {};
+        const keyView = source.key !== null && typeof source.key === 'object' ? source.key : null;
         const patch = {
           status: 'ready',
           error: null,
@@ -383,11 +416,32 @@ window.__ModuleLoader__.load({
             defaultPersisted,
             configured: source.configured === true,
             asrConfigured: source.asrConfigured === true,
+            key: keyView,
           },
           defaultMode,
           defaultPersisted,
+          key: keyView,
         };
         if (!state.modeTouched) patch.mode = defaultMode;
+        set(patch);
+      }
+
+      /** Merge one key view (GET/POST/DELETE /key) into the server snapshot. */
+      function applyKey(view) {
+        if (view === null || typeof view !== 'object') return;
+        const patch = {
+          key: view,
+          server: {
+            ...state.server,
+            configured: view.configured === true,
+            source: typeof view.source === 'string' ? view.source : state.server.source,
+            sourceLabel: typeof view.sourceLabel === 'string' ? view.sourceLabel : state.server.sourceLabel,
+            asrConfigured: view.asrConfigured === true,
+            asrSource: view.asrSource,
+            asrSourceLabel: view.asrSourceLabel,
+            key: view,
+          },
+        };
         set(patch);
       }
 
@@ -454,6 +508,24 @@ window.__ModuleLoader__.load({
         });
       }
 
+      /** Save a key pasted into the sidebar; the host probes it first. */
+      async function saveKey(value) {
+        const data = await request('/key', {
+          method: 'POST',
+          timeoutMs: 30000,
+          body: JSON.stringify({ apiKey: value, verify: true }),
+        });
+        applyKey(data);
+        return data;
+      }
+
+      /** Remove the sidebar-saved key; lower layers may take over again. */
+      async function clearKey() {
+        const data = await request('/key', { method: 'DELETE', timeoutMs: 20000 });
+        applyKey(data);
+        return data;
+      }
+
       function getMode() {
         return state.mode;
       }
@@ -470,6 +542,8 @@ window.__ModuleLoader__.load({
         setDefaultMode,
         optimize,
         processVoice,
+        saveKey,
+        clearKey,
         getMode,
       };
     }
@@ -1064,28 +1138,224 @@ window.__ModuleLoader__.load({
     // sidebar panel
     // ------------------------------------------------------------------
 
-    function SidebarPanel(props) {
-      const studio = props.studio;
-      const t = typeof props.t === 'function' ? props.t : function (key) { return key; };
-      const state = React.useSyncExternalStore(studio.subscribe, studio.getSnapshot);
-      const server = state.server;
-      const activeMode = modeById(state.mode);
-      const [savingDefault, setSavingDefault] = React.useState(false);
-      const [toast, setToast] = React.useState(null);
-      const toastTimer = React.useRef(null);
+    // ------------------------------------------------------------------
+    // sidebar panel
+    // ------------------------------------------------------------------
 
-      const flash = React.useCallback(function (message) {
-        setToast(message);
-        if (toastTimer.current !== null) clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(function () { setToast(null); }, 3200);
-      }, []);
+    function statusTone(state) {
+      if (state.status === 'error') return 'error';
+      if (state.status === 'loading' || state.status === 'idle') return 'loading';
+      return state.server.configured === true && state.server.asrConfigured === true ? 'ready' : 'warn';
+    }
+
+    function statusLabel(t, state) {
+      if (state.status === 'idle' || state.status === 'loading') return t('statusChecking');
+      if (state.status === 'error') return t('statusError');
+      const chatConfigured = state.server.configured === true;
+      const asrConfigured = state.server.asrConfigured === true;
+      if (chatConfigured && asrConfigured) return t('statusReady');
+      if (asrConfigured) return t('statusPartialAsr');
+      if (chatConfigured) return t('statusPartialChat');
+      return t('statusMissing');
+    }
+
+    function languageLabel(t, language) {
+      if (language === 'auto') return t('langAuto');
+      if (language === 'en') return t('langEn');
+      return t('langZh');
+    }
+
+    function KeyIcon(props) {
+      const size = props && props.size ? props.size : 16;
+      return h(Icon, { size },
+        h('circle', { cx: 8.2, cy: 8.2, r: 4.2 }),
+        h('path', { d: 'M11.4 11.4l7 7' }),
+        h('path', { d: 'M16.4 14.4l-2 2' }),
+      );
+    }
+
+    function EyeIcon(props) {
+      const size = props && props.size ? props.size : 15;
+      return h(Icon, { size },
+        h('path', { d: 'M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z' }),
+        h('circle', { cx: 12, cy: 12, r: 2.6 }),
+      );
+    }
+
+    function EyeOffIcon(props) {
+      const size = props && props.size ? props.size : 15;
+      return h(Icon, { size },
+        h('path', { d: 'M4 4l16 16' }),
+        h('path', { d: 'M9.9 5.7A9.9 9.9 0 0 1 12 5.5c5.9 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.3 4' }),
+        h('path', { d: 'M6.4 7.9A17 17 0 0 0 2.5 12S6.1 18.5 12 18.5c1.2 0 2.3-.2 3.3-.7' }),
+      );
+    }
+
+    /** Key card: the only place the SiliconFlow credential is entered. */
+    function KeyCard(props) {
+      const t = props.t;
+      const studio = props.studio;
+      const state = props.state;
+      const server = props.server;
+      const flash = props.flash;
+      const key = state.key !== null && typeof state.key === 'object' ? state.key : null;
+      const [value, setValue] = React.useState('');
+      const [reveal, setReveal] = React.useState(false);
+      const [phase, setPhase] = React.useState('idle');
+      const [error, setError] = React.useState('');
+      const [confirming, setConfirming] = React.useState(false);
+      const confirmTimer = React.useRef(null);
+
+      const configured = server.configured === true;
+      const stored = key !== null && key.stored === true;
+      const canSave = key === null ? true : key.canSave !== false;
+      const masked = key !== null && typeof key.masked === 'string' ? key.masked : '';
+      const ref = key !== null && typeof key.ref === 'string' && key.ref !== '' ? key.ref : 'SILICONFLOW_API_KEY';
+      const sourceLabel = typeof server.sourceLabel === 'string' && server.sourceLabel !== '' ? server.sourceLabel : t('statusMissing');
+      const busy = phase !== 'idle';
 
       React.useEffect(function () {
-        studio.ensureLoaded();
         return function () {
-          if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+          if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
         };
-      }, [studio]);
+      }, []);
+
+      const save = async function () {
+        if (busy) return;
+        const candidate = value.trim();
+        if (candidate === '') {
+          setError(t('keyInvalid'));
+          return;
+        }
+        setPhase('saving');
+        setError('');
+        try {
+          const data = await studio.saveKey(candidate);
+          setValue('');
+          setReveal(false);
+          const warning = data !== null && typeof data === 'object' && typeof data.warning === 'string' ? data.warning : '';
+          if (warning !== '') flash(warning);
+          else if (data !== null && typeof data === 'object' && data.verified === true) flash(t('keySaved'));
+          else flash(t('keySavedUnverified'));
+          if (data !== null && typeof data === 'object' && data.sink === 'config') flash(warning !== '' ? warning : t('keySavedUnverified'));
+        } catch (failure) {
+          setError(failure !== null && typeof failure === 'object' && typeof failure.message === 'string' && failure.message !== ''
+            ? failure.message
+            : t('toastOptimizeFailed'));
+        } finally {
+          setPhase('idle');
+        }
+      };
+
+      const clear = async function () {
+        if (busy) return;
+        if (!confirming) {
+          setConfirming(true);
+          if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+          confirmTimer.current = setTimeout(function () { setConfirming(false); }, 4000);
+          return;
+        }
+        if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+        setConfirming(false);
+        setPhase('clearing');
+        setError('');
+        try {
+          await studio.clearKey();
+          flash(t('keyCleared'));
+        } catch (failure) {
+          setError(failure !== null && typeof failure === 'object' && typeof failure.message === 'string' && failure.message !== ''
+            ? failure.message
+            : t('toastOptimizeFailed'));
+        } finally {
+          setPhase('idle');
+        }
+      };
+
+      const maskText = masked !== '' ? masked : configured ? '••••••••' : t('statusMissing');
+
+      return h('section', { className: clsx('pp-card', 'pp-card-key', configured ? 'pp-card-key-on' : 'pp-card-key-off') },
+        h('header', { className: 'pp-card-head' },
+          h('span', { className: 'pp-card-icon' }, h(KeyIcon, { size: 15 })),
+          h('h2', { className: 'pp-card-title' }, t('sectionKey')),
+          h('span', { className: clsx('pp-badge', stored ? 'pp-badge-on' : configured ? 'pp-badge-muted' : 'pp-badge-off') },
+            stored ? t('keyStoredShort') : configured ? t('keyBadgeOn') : t('keyBadgeOff')),
+        ),
+        h('p', { className: 'pp-card-desc' }, t('sectionKeyDesc')),
+        h('div', { className: 'pp-key-state' },
+          h('code', { className: clsx('pp-key-mask', masked === '' ? 'pp-key-mask-empty' : '') }, maskText),
+          h('span', { className: 'pp-key-source' }, t('keySource', { source: sourceLabel })),
+        ),
+        h('form', {
+          className: 'pp-key-form',
+          onSubmit: function (event) { event.preventDefault(); save(); },
+        },
+          h('div', { className: 'pp-input-wrap' },
+            h('input', {
+              className: 'pp-input',
+              type: reveal ? 'text' : 'password',
+              value: value,
+              placeholder: t('keyPlaceholder'),
+              autoComplete: 'off',
+              spellCheck: false,
+              'aria-label': t('keyInputLabel'),
+              disabled: !canSave || busy,
+              onChange: function (event) {
+                setValue(event.target.value);
+                if (error !== '') setError('');
+              },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'pp-input-btn',
+              'aria-label': reveal ? t('keyHide') : t('keyShow'),
+              title: reveal ? t('keyHide') : t('keyShow'),
+              'aria-pressed': reveal,
+              tabIndex: canSave ? 0 : -1,
+              onClick: function () { setReveal(!reveal); },
+            }, reveal ? h(EyeOffIcon, { size: 15 }) : h(EyeIcon, { size: 15 })),
+          ),
+          h('div', { className: 'pp-key-actions' },
+            h(Button, {
+              variant: 'primary',
+              type: 'submit',
+              className: 'pp-btn-sm',
+              disabled: !canSave || busy || value.trim() === '',
+            },
+              phase === 'saving' ? h(Spinner, { small: true }) : null,
+              phase === 'saving' ? t('keySaving') : t('keySave'),
+            ),
+            stored || configured
+              ? h(Button, {
+                variant: confirming ? 'danger' : 'ghost',
+                type: 'button',
+                className: 'pp-btn-sm',
+                disabled: busy,
+                onClick: clear,
+              }, confirming ? t('keyClearConfirm') : t('keyClear'))
+              : null,
+          ),
+          error !== ''
+            ? h('p', { className: 'pp-key-error', role: 'alert' }, h(AlertIcon, { size: 14 }), h('span', null, error))
+            : null,
+        ),
+        h('p', { className: 'pp-hint' }, t('keyHint')),
+        canSave ? null : h('p', { className: 'pp-hint pp-hint-warn' }, t('keyUnavailable')),
+        h('details', { className: 'pp-details' },
+          h('summary', null, t('keyHowTo')),
+          h('p', { className: 'pp-details-body' }, t('keyHowToBody')),
+          h('p', { className: 'pp-details-body pp-mono' }, t('keyRefLine', { ref })),
+        ),
+      );
+    }
+
+    /** Mode card: pick the active mode and persist it as the default. */
+    function ModeCard(props) {
+      const t = props.t;
+      const studio = props.studio;
+      const state = props.state;
+      const server = props.server;
+      const flash = props.flash;
+      const [savingDefault, setSavingDefault] = React.useState(false);
 
       const saveDefault = async function () {
         if (savingDefault) return;
@@ -1095,33 +1365,14 @@ window.__ModuleLoader__.load({
           if (result !== null && result !== undefined && result.persisted === true) flash(t('defaultSaved'));
           else if (result !== null && result !== undefined && typeof result.warning === 'string' && result.warning !== '') flash(result.warning);
           else flash(t('toastDefaultRunOnly'));
-        } catch (error) {
-          flash(error !== null && typeof error.message === 'string' && error.message !== '' ? error.message : t('toastOptimizeFailed'));
+        } catch (failure) {
+          flash(failure !== null && typeof failure === 'object' && typeof failure.message === 'string' && failure.message !== ''
+            ? failure.message
+            : t('toastOptimizeFailed'));
         } finally {
           setSavingDefault(false);
         }
       };
-
-      const chatConfigured = server.configured === true;
-      const asrConfigured = server.asrConfigured === true;
-      const bothConfigured = chatConfigured && asrConfigured;
-      const statusText = state.status === 'idle' || state.status === 'loading'
-        ? t('statusChecking')
-        : state.status === 'error'
-          ? t('statusError')
-          : bothConfigured
-            ? t('statusReady')
-            : asrConfigured
-              ? t('statusPartialAsr')
-              : chatConfigured
-                ? t('statusPartialChat')
-                : t('statusMissing');
-      const chatSourceText = server.source !== undefined && server.source !== 'none' && server.sourceLabel !== undefined
-        ? t('chatSourceLabel', { source: server.sourceLabel })
-        : '';
-      const asrSourceText = server.asrSource !== undefined && server.asrSource !== 'none' && server.asrSourceLabel !== undefined
-        ? t('asrSourceLabel', { source: server.asrSourceLabel })
-        : '';
 
       const onModeKeyDown = function (event) {
         const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
@@ -1141,93 +1392,114 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const modeCards = h('div', {
-        className: 'pp-mode-grid',
-        role: 'radiogroup',
-        'aria-label': t('sectionMode'),
-        onKeyDown: onModeKeyDown,
-      },
-        MODES.map(function (mode) {
-          const selected = state.mode === mode.id;
-          const isDefault = server.defaultMode === mode.id;
-          return h('button', {
-            key: mode.id,
-            type: 'button',
-            role: 'radio',
-            'aria-checked': selected,
-            tabIndex: selected ? 0 : -1,
-            className: clsx('pp-mode-card', selected ? 'pp-mode-card-on' : ''),
-            onClick: function () { studio.setMode(mode.id); },
-          },
-            h('span', { className: 'pp-mode-top' },
-              h('span', { className: 'pp-mode-name' }, mode.name),
-              isDefault
-                ? h('span', { className: 'pp-mode-badge' }, server.defaultPersisted === false ? t('defaultBadgeRunOnly') : t('modeDefaultBadge'))
-                : null,
-            ),
-            h('span', { className: 'pp-mode-desc' }, mode.description),
-            selected ? h('span', { className: 'pp-mode-check' }, h(CheckIcon, { size: 13 })) : null,
-          );
-        }),
-      );
-
       const isCurrentDefault = state.mode === server.defaultMode;
       const defaultPersisted = server.defaultPersisted !== false;
-      const defaultRow = h('div', { className: 'pp-default-row' },
-        h('div', { className: 'pp-default-text' },
-          h('span', { className: 'pp-label' }, t('defaultMode')),
-          h('span', { className: 'pp-default-value' }, defaultPersisted
-            ? t('defaultModeValue', { mode: modeName(server.defaultMode) })
-            : t('defaultModeValueRunOnly', { mode: modeName(server.defaultMode) })),
-        ),
-        h(Button, {
-          variant: 'secondary',
-          className: 'pp-btn-sm',
-          disabled: savingDefault || (isCurrentDefault && defaultPersisted),
-          onClick: saveDefault,
-        }, savingDefault ? h(Spinner, { small: true }) : null, savingDefault
-          ? t('savingDefault')
-          : isCurrentDefault && defaultPersisted
-            ? t('alreadyDefault')
-            : isCurrentDefault
-              ? t('retryDefault')
-              : t('setDefault')),
-      );
 
-      const voiceSection = h('section', { className: 'pp-section' },
-        h('div', { className: 'pp-section-head' },
-          h('h2', { className: 'pp-section-title' }, t('sectionVoice')),
+      return h('section', { className: 'pp-card' },
+        h('header', { className: 'pp-card-head' },
+          h('span', { className: 'pp-card-icon' }, h(SparklesIcon, { size: 15 })),
+          h('h2', { className: 'pp-card-title' }, t('sectionMode')),
+          h('span', { className: 'pp-card-note' }, t('sectionModeNote')),
         ),
-        h('p', { className: 'pp-section-desc' }, t('sectionVoiceDesc')),
-        !asrConfigured && state.status !== 'loading' && state.status !== 'idle'
-          ? h('div', { className: 'pp-warn', role: 'alert' },
-            h(AlertIcon, { size: 15 }),
-            h('div', null,
-              h('strong', null, t('voiceMissing')),
-              h('div', { className: 'pp-warn-detail' }, t('voiceMissingHint')),
-            ),
-          )
-          : null,
-        asrSourceText !== '' ? h('div', { className: 'pp-source' }, asrSourceText) : null,
+        h('p', { className: 'pp-card-desc' }, t('sectionModeDesc')),
+        h('div', { className: 'pp-mode-list', role: 'radiogroup', 'aria-label': t('sectionMode'), onKeyDown: onModeKeyDown },
+          MODES.map(function (mode) {
+            const selected = state.mode === mode.id;
+            const isDefault = server.defaultMode === mode.id;
+            return h('button', {
+              key: mode.id,
+              type: 'button',
+              role: 'radio',
+              'aria-checked': selected,
+              tabIndex: selected ? 0 : -1,
+              className: clsx('pp-mode-option', selected ? 'pp-mode-option-on' : ''),
+              onClick: function () { studio.setMode(mode.id); },
+            },
+              h('span', { className: 'pp-mode-top' },
+                h('span', { className: 'pp-mode-glyph', 'aria-hidden': 'true' }, selected ? h(CheckIcon, { size: 12 }) : null),
+                h('span', { className: 'pp-mode-name' }, mode.name),
+                isDefault
+                  ? h('span', { className: 'pp-mode-badge' }, defaultPersisted ? t('modeDefaultBadge') : t('defaultBadgeRunOnly'))
+                  : null,
+              ),
+              h('span', { className: 'pp-mode-desc' }, mode.description),
+            );
+          }),
+        ),
+        h('div', { className: 'pp-default-row' },
+          h('div', { className: 'pp-default-text' },
+            h('span', { className: 'pp-label' }, t('defaultMode')),
+            h('span', { className: 'pp-default-value' }, defaultPersisted
+              ? t('defaultModeValue', { mode: modeName(server.defaultMode) })
+              : t('defaultModeValueRunOnly', { mode: modeName(server.defaultMode) })),
+          ),
+          h(Button, {
+            variant: 'secondary',
+            className: 'pp-btn-sm',
+            disabled: savingDefault || (isCurrentDefault && defaultPersisted),
+            onClick: saveDefault,
+          }, savingDefault ? h(Spinner, { small: true }) : null, savingDefault
+            ? t('savingDefault')
+            : isCurrentDefault && defaultPersisted
+              ? t('alreadyDefault')
+              : isCurrentDefault
+                ? t('retryDefault')
+                : t('setDefault')),
+        ),
+      );
+    }
+
+    /** Voice card: what transcription uses, collapsed to the essentials. */
+    function VoiceCard(props) {
+      const t = props.t;
+      const state = props.state;
+      const server = props.server;
+      const asrConfigured = server.asrConfigured === true;
+      const missing = !asrConfigured && state.status === 'ready';
+      return h('section', { className: clsx('pp-card', missing ? 'pp-card-attention' : '') },
+        h('header', { className: 'pp-card-head' },
+          h('span', { className: 'pp-card-icon' }, h(MicIcon, { size: 15 })),
+          h('h2', { className: 'pp-card-title' }, t('sectionVoice')),
+          h('span', { className: clsx('pp-card-note', asrConfigured ? '' : 'pp-card-note-warn') },
+            asrConfigured ? t('keyBadgeOn') : t('keyBadgeOff')),
+        ),
         h('dl', { className: 'pp-kv' },
-          h('div', null, h('dt', null, t('asrProvider')), h('dd', null, server.asrProvider)),
           h('div', null, h('dt', null, t('asrModel')), h('dd', null, server.asrModel)),
-          h('div', null, h('dt', null, t('polishModel')), h('dd', null, server.polishModel)),
-          h('div', null, h('dt', null, t('language')), h('dd', null, server.language === 'auto' ? t('langAuto') : server.language === 'en' ? t('langEn') : t('langZh'))),
+          h('div', null, h('dt', null, t('language')), h('dd', null, languageLabel(t, server.language))),
           h('div', null, h('dt', null, t('maxSeconds')), h('dd', null, t('seconds', { n: server.maxSeconds }))),
         ),
-        h('p', { className: 'pp-hint' }, t('voiceHint')),
-        h('p', { className: 'pp-hint pp-hint-muted' }, t('voicePrivacy')),
-      );
-
-      const optimizeSection = h('section', { className: 'pp-section' },
-        h('h2', { className: 'pp-section-title' }, t('sectionOptimize')),
-        h('p', { className: 'pp-section-desc' }, t('optimizeDesc')),
-        h('div', { className: 'pp-line' }, t('currentMode', { mode: activeMode.name })),
-        h('div', { className: 'pp-line pp-line-muted' }, t('modelLine', { model: server.polishModel })),
-        chatSourceText !== '' ? h('div', { className: 'pp-source' }, chatSourceText) : null,
+        missing
+          ? h('p', { className: 'pp-hint pp-hint-warn' }, t('voiceHintKey'))
+          : h('p', { className: 'pp-hint' }, t('voiceHint')),
         h('details', { className: 'pp-details' },
-          h('summary', null, t('constraintsSummary', { n: AGENT_CONSTRAINTS.length })),
+          h('summary', null, t('voiceDetails')),
+          h('p', { className: 'pp-details-body' }, t('sectionVoiceDesc')),
+          h('p', { className: 'pp-details-body' }, t('voicePrivacy')),
+        ),
+      );
+    }
+
+    /** Optimize card: active mode, model, and the constraint contract. */
+    function OptimizeCard(props) {
+      const t = props.t;
+      const state = props.state;
+      const server = props.server;
+      const activeMode = modeById(state.mode);
+      const configured = server.configured === true;
+      return h('section', { className: clsx('pp-card', configured ? '' : 'pp-card-attention') },
+        h('header', { className: 'pp-card-head' },
+          h('span', { className: 'pp-card-icon' }, h(SparklesIcon, { size: 15 })),
+          h('h2', { className: 'pp-card-title' }, t('sectionOptimize')),
+          h('span', { className: clsx('pp-card-note', configured ? '' : 'pp-card-note-warn') },
+            configured ? t('keyBadgeOn') : t('keyBadgeOff')),
+        ),
+        h('dl', { className: 'pp-kv' },
+          h('div', null, h('dt', null, t('modeLabel')), h('dd', null, activeMode.name)),
+          h('div', null, h('dt', null, t('modelLabel')), h('dd', null, server.polishModel)),
+        ),
+        h('p', { className: 'pp-hint' }, configured ? t('optimizeDesc') : t('optimizeHintKey')),
+        h('details', { className: 'pp-details' },
+          h('summary', null, t('optimizeDetails', { n: AGENT_CONSTRAINTS.length })),
           h('ol', { className: 'pp-constraints' },
             AGENT_CONSTRAINTS.map(function (item, index) {
               return h('li', { key: index },
@@ -1238,8 +1510,58 @@ window.__ModuleLoader__.load({
           ),
         ),
       );
+    }
 
-      return h('section', { className: 'pp-panel', 'data-plugin': PLUGIN_ID },
+    /**
+     * Normalize the injected translator: the hub passes the locale binding,
+     * which does not interpolate `{param}` placeholders, so the panel formats
+     * one layer above it and falls back to its own copy.
+     */
+    function panelT(props) {
+      const base = props !== null && props !== undefined && typeof props.t === 'function' ? props.t : null;
+      return function t(key, params) {
+        let value = null;
+        if (base !== null) {
+          try {
+            value = base(key);
+          } catch {
+            value = null;
+          }
+        }
+        if (typeof value !== 'string' || value === '') value = STRINGS[key];
+        if (typeof value !== 'string') value = key;
+        return format(value, params);
+      };
+    }
+
+    function SidebarPanel(props) {
+      const studio = props.studio;
+      const t = panelT(props);
+      const state = React.useSyncExternalStore(studio.subscribe, studio.getSnapshot);
+      const server = state.server;
+      const [toast, setToast] = React.useState(null);
+      const toastTimer = React.useRef(null);
+
+      const flash = React.useCallback(function (message) {
+        if (typeof message !== 'string' || message === '') return;
+        setToast(message);
+        if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(function () { setToast(null); }, 3600);
+      }, []);
+
+      React.useEffect(function () {
+        studio.ensureLoaded();
+        return function () {
+          if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+        };
+      }, [studio]);
+
+      const tone = statusTone(state);
+      const sourceLine = state.status === 'ready' && typeof server.sourceLabel === 'string' && server.sourceLabel !== ''
+        ? t('keySource', { source: server.sourceLabel })
+        : '';
+
+      return h('section', { className: 'pp-panel', 'data-plugin': PLUGIN_ID, 'data-status': tone },
         h('header', { className: 'pp-head' },
           h('div', { className: 'pp-head-row' },
             h('span', { className: 'pp-logo' }, h(SparklesIcon, { size: 17 })),
@@ -1257,9 +1579,14 @@ window.__ModuleLoader__.load({
               onClick: function () { studio.refresh(); },
             }, state.status === 'loading' ? h(Spinner, { small: true }) : h(RefreshIcon, { size: 15 })),
           ),
-          h('div', { className: clsx('pp-status-banner', bothConfigured ? 'pp-status-banner-on' : 'pp-status-banner-off') },
-            h('span', { className: clsx('pp-dot', bothConfigured ? 'pp-dot-on' : 'pp-dot-off') }),
-            h('span', { className: 'pp-status-text' }, statusText),
+          h('div', { className: 'pp-head-status' },
+            h('span', { className: clsx('pp-chip', 'pp-chip-' + tone) },
+              h('span', { className: 'pp-dot' }),
+              h('span', { className: 'pp-chip-text' }, statusLabel(t, state)),
+            ),
+            sourceLine !== ''
+              ? h('span', { className: 'pp-chip pp-chip-quiet' }, sourceLine)
+              : null,
           ),
         ),
         h('div', { className: 'pp-body' },
@@ -1273,14 +1600,12 @@ window.__ModuleLoader__.load({
               h(Button, { variant: 'secondary', className: 'pp-btn-sm', onClick: function () { studio.refresh(); } }, t('retry')),
             )
             : null,
-          h('section', { className: 'pp-section' },
-            h('h2', { className: 'pp-section-title' }, t('sectionMode')),
-            h('p', { className: 'pp-section-desc' }, t('sectionModeDesc')),
-            modeCards,
-            defaultRow,
+          h('div', { className: 'pp-grid' },
+            h(KeyCard, { t, studio, state, server, flash }),
+            h(ModeCard, { t, studio, state, server, flash }),
+            h(VoiceCard, { t, state, server }),
+            h(OptimizeCard, { t, state, server }),
           ),
-          voiceSection,
-          optimizeSection,
           h('footer', { className: 'pp-foot' },
             h('div', null, t('privacy')),
             h('div', { className: 'pp-foot-version' }, t('version', { v: VERSION })),
@@ -1289,15 +1614,15 @@ window.__ModuleLoader__.load({
         toast !== null ? h('div', { className: 'pp-toast pp-toast-panel', role: 'status' }, toast) : null,
       );
     }
-
     // ------------------------------------------------------------------
     // styles
     // ------------------------------------------------------------------
 
     const CSS = `
-.pp-panel, .pp-toast, .pp-composer-btn { box-sizing: border-box; }
+.pp-panel, .pp-toast, .pp-composer-btn, .pp-input { box-sizing: border-box; }
 .pp-panel *, .pp-toast * { box-sizing: border-box; }
 .pp-panel {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1308,66 +1633,103 @@ window.__ModuleLoader__.load({
   line-height: 1.5;
   background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, #fff));
 }
-.pp-head { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 13px 14px 11px; border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); }
+.pp-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); }
 .pp-head-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .pp-logo { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px; color: var(--dsw-alias-bg-base, #fff); background: var(--dsw-alias-brand-primary, #4d6bfe); }
 .pp-head-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pp-title { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .01em; }
 .pp-subtitle { margin: 0; font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pp-head-spacer { flex: 1; }
-.pp-iconbtn { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary, #8a8f98); cursor: pointer; }
-.pp-iconbtn:hover { background: var(--dsw-alias-interactive-bg-hover-solid, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #1f2328); }
-.pp-iconbtn:disabled { opacity: .55; cursor: default; }
-.pp-status-banner { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 7px; font-size: 11px; }
-.pp-status-banner-on { color: var(--dsw-alias-label-primary, #1f2328); background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 10%, transparent); }
-.pp-status-banner-off { color: var(--dsw-alias-label-primary, #1f2328); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 11%, transparent); }
-.pp-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pp-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 12px; }
-.pp-section { display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent); }
-.pp-section-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pp-section-title { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .01em; }
-.pp-section-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-head-status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.pp-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 8px; border-radius: 999px; font-size: 11px; line-height: 16px; }
+.pp-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-chip-ready { background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 12%, transparent); }
+.pp-chip-warn { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 13%, transparent); }
+.pp-chip-error { background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c4314b) 12%, transparent); }
+.pp-chip-loading { background: color-mix(in srgb, var(--dsw-alias-label-secondary, #8a8f98) 12%, transparent); }
+.pp-chip-quiet { color: var(--dsw-alias-label-secondary, #8a8f98); border: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1)); }
 .pp-dot { width: 6px; height: 6px; border-radius: 999px; flex: none; background: var(--dsw-alias-state-idle-primary, #8a8f98); }
-.pp-dot-on { background: var(--dsw-alias-state-success-primary, #1a7f37); }
-.pp-dot-off { background: var(--dsw-alias-state-warn-primary, #9a6700); }
-.pp-mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.pp-mode-card { position: relative; display: flex; flex-direction: column; gap: 5px; min-height: 104px; padding: 10px 9px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1)); border-radius: 9px; background: var(--dsw-alias-bg-base, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.pp-mode-card:hover { border-color: var(--dsw-alias-border-l2, rgba(0,0,0,.2)); background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.03)); }
-.pp-mode-card-on { border-color: var(--dsw-alias-brand-primary, #4d6bfe); box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 7%, var(--dsw-alias-bg-base, transparent)); }
-.pp-mode-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-right: 16px; }
+.pp-chip-ready .pp-dot { background: var(--dsw-alias-state-success-primary, #1a7f37); }
+.pp-chip-warn .pp-dot { background: var(--dsw-alias-state-warn-primary, #9a6700); }
+.pp-chip-error .pp-dot { background: var(--dsw-alias-state-error-primary, #c4314b); }
+.pp-iconbtn { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary, #8a8f98); cursor: pointer; }
+.pp-iconbtn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #1f2328); }
+.pp-iconbtn:disabled { opacity: .55; cursor: default; }
+.pp-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+.pp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
+@container (min-width: 640px) {
+  .pp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.pp-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1)); border-radius: 11px; background: var(--dsw-alias-bg-layer-1, transparent); }
+.pp-card-key { border-color: var(--dsw-alias-border-l2, rgba(0,0,0,.16)); }
+.pp-card-key-off { border-color: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 38%, var(--dsw-alias-border-l1, transparent)); }
+.pp-card-attention { border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 32%, var(--dsw-alias-border-l1, transparent)); }
+.pp-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pp-card-icon { display: grid; place-items: center; flex: none; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-card-title { flex: 1; margin: 0; min-width: 0; font-size: 12px; font-weight: 650; letter-spacing: .01em; }
+.pp-card-note { flex: none; font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-card-note-warn { color: var(--dsw-alias-state-warn-primary, #9a6700); }
+.pp-card-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 999px; color: var(--dsw-alias-label-secondary, #8a8f98); white-space: nowrap; }
+.pp-badge-on { color: var(--dsw-alias-state-success-primary, #1a7f37); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 45%, transparent); }
+.pp-badge-off { color: var(--dsw-alias-state-warn-primary, #9a6700); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 45%, transparent); }
+.pp-badge-muted { color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-key-state { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.03)); }
+.pp-key-mask { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-key-mask-empty { color: var(--dsw-alias-label-secondary, #8a8f98); font-family: inherit; }
+.pp-key-source { flex: none; max-width: 55%; font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-key-form { display: flex; flex-direction: column; gap: 8px; }
+.pp-input-wrap { position: relative; display: flex; align-items: center; }
+.pp-input { width: 100%; min-height: 30px; padding: 0 34px 0 9px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 8px; background: var(--dsw-alias-bg-base, #fff); color: inherit; font: inherit; font-size: 11.5px; }
+.pp-input::placeholder { color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-input:focus { outline: 2px solid color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 38%, transparent); outline-offset: -1px; border-color: var(--dsw-alias-brand-primary, #4d6bfe); }
+.pp-input:disabled { opacity: .6; }
+.pp-input-btn { position: absolute; right: 4px; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary, #8a8f98); cursor: pointer; }
+.pp-input-btn:hover { color: var(--dsw-alias-label-primary, #1f2328); background: var(--dsw-alias-interactive-bg-hover-solid, rgba(0,0,0,.06)); }
+.pp-key-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pp-key-error { display: flex; align-items: flex-start; gap: 5px; margin: 0; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-state-error-primary, #c4314b); overflow-wrap: anywhere; }
+.pp-key-error > svg { flex: none; margin-top: 1px; }
+.pp-mode-list { display: grid; gap: 6px; }
+.pp-mode-option { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 9px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1)); border-radius: 8px; background: var(--dsw-alias-bg-base, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pp-mode-option:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.03)); }
+.pp-mode-option-on { border-color: var(--dsw-alias-brand-primary, #4d6bfe); box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 7%, var(--dsw-alias-bg-base, transparent)); }
+.pp-mode-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.pp-mode-glyph { display: grid; place-items: center; width: 14px; height: 14px; flex: none; border: 1.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.2)); border-radius: 999px; color: transparent; }
+.pp-mode-option-on .pp-mode-glyph { border-color: var(--dsw-alias-brand-primary, #4d6bfe); background: var(--dsw-alias-brand-primary, #4d6bfe); color: var(--dsw-alias-bg-base, #fff); }
 .pp-mode-name { font-size: 12px; font-weight: 650; }
-.pp-mode-badge { font-size: 10px; line-height: 1.4; padding: 0 5px; border-radius: 999px; color: var(--dsw-alias-brand-primary, #4d6bfe); border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 40%, transparent); }
-.pp-mode-desc { font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary, #8a8f98); }
-.pp-mode-check { position: absolute; top: 8px; right: 8px; color: var(--dsw-alias-brand-primary, #4d6bfe); }
-.pp-default-row { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
-.pp-default-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.pp-mode-badge { font-size: 10px; line-height: 15px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 40%, transparent); border-radius: 999px; color: var(--dsw-alias-brand-primary, #4d6bfe); white-space: nowrap; }
+.pp-mode-desc { padding-left: 19px; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-default-row { display: flex; align-items: center; gap: 8px; padding-top: 7px; border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); }
+.pp-default-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .pp-label { font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-default-value { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; }
 .pp-btn:disabled { opacity: .55; cursor: default; }
 .pp-btn-sm { min-height: 26px; padding: 0 8px; font-size: 10.5px; }
+.pp-btn-primary { color: var(--dsw-alias-bg-base, #fff); background: var(--dsw-alias-brand-primary, #4d6bfe); }
+.pp-btn-primary:hover:not(:disabled) { filter: brightness(1.05); }
 .pp-btn-secondary { color: var(--dsw-alias-label-primary, #1f2328); border-color: var(--dsw-alias-border-l1, rgba(0,0,0,.14)); background: var(--dsw-alias-bg-base, transparent); }
 .pp-btn-secondary:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid, rgba(0,0,0,.04)); }
 .pp-btn-ghost { color: var(--dsw-alias-label-secondary, #8a8f98); background: transparent; }
 .pp-btn-ghost:hover:not(:disabled) { color: var(--dsw-alias-label-primary, #1f2328); background: var(--dsw-alias-interactive-bg-hover-solid, rgba(0,0,0,.04)); }
-.pp-warn { display: flex; align-items: flex-start; gap: 7px; padding: 8px 9px; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 35%, transparent); border-radius: 8px; color: var(--dsw-alias-label-primary, #1f2328); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 8%, transparent); font-size: 11.5px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
-.pp-warn > svg { flex: none; color: var(--dsw-alias-state-warn-primary, #9a6700); }
-.pp-warn-detail { color: var(--dsw-alias-label-secondary, #8a8f98); margin-top: 3px; }
-.pp-warn .pp-btn { margin-left: auto; flex: none; }
-.pp-source { font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
-.pp-kv { display: grid; grid-template-columns: 1fr; gap: 5px; margin: 0; }
-.pp-kv > div { display: flex; align-items: baseline; gap: 8px; }
-.pp-kv dt { flex: none; width: 68px; margin: 0; font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); }
-.pp-kv dd { margin: 0; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-btn-danger { color: var(--dsw-alias-state-error-primary, #c4314b); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c4314b) 40%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c4314b) 8%, transparent); }
+.pp-kv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
+.pp-kv > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pp-kv dt { flex: none; width: 64px; margin: 0; font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-kv dd { margin: 0; min-width: 0; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-hint { margin: 0; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary, #8a8f98); }
-.pp-hint-muted { opacity: .85; }
-.pp-line { font-size: 11px; }
-.pp-line-muted { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 11px; }
-.pp-details { border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); padding-top: 7px; }
-.pp-details summary { cursor: pointer; font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); user-select: none; }
+.pp-hint-warn { color: var(--dsw-alias-state-warn-primary, #9a6700); }
+.pp-details { padding-top: 7px; border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); }
+.pp-details summary { cursor: pointer; user-select: none; font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-details summary:hover { color: var(--dsw-alias-label-primary, #1f2328); }
+.pp-details-body { margin: 6px 0 0; font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; }
 .pp-constraints { margin: 7px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-constraints strong { color: var(--dsw-alias-label-primary, #1f2328); font-weight: 600; }
+.pp-warn { display: flex; align-items: flex-start; gap: 7px; padding: 8px 9px; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 35%, transparent); border-radius: 8px; color: var(--dsw-alias-label-primary, #1f2328); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 8%, transparent); font-size: 11.5px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+.pp-warn > svg { flex: none; color: var(--dsw-alias-state-warn-primary, #9a6700); }
+.pp-warn-detail { margin-top: 3px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-warn .pp-btn { margin-left: auto; flex: none; }
 .pp-foot { display: flex; flex-direction: column; gap: 3px; padding-top: 2px; font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-foot-version { opacity: .8; }
 .pp-spinner { width: 13px; height: 13px; flex: none; border: 1.8px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pp-spin .7s linear infinite; }
@@ -1384,9 +1746,8 @@ window.__ModuleLoader__.load({
 .pp-linkbtn:hover { text-decoration: underline; }
 .pp-toast { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 9999; max-width: min(520px, calc(100vw - 32px)); padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 9px; color: var(--dsw-alias-label-primary, #1f2328); background: var(--dsw-alias-bg-overlay, #fff); box-shadow: 0 8px 24px color-mix(in srgb, var(--dsw-alias-label-primary, #000) 16%, transparent); font-size: 12px; line-height: 1.45; }
 .pp-toast-panel { position: absolute; left: 14px; right: 14px; bottom: 14px; transform: none; max-width: none; }
-@media (hover: none) { .pp-mode-card:hover { background: var(--dsw-alias-bg-base, transparent); } }
+@media (hover: none) { .pp-mode-option:hover { background: var(--dsw-alias-bg-base, transparent); } }
 `;
-
     function ensureStyles() {
       if (typeof document === 'undefined') return;
       if (document.querySelector('style[data-plugin-css="' + STYLE_ID + '"]') !== null) return;
@@ -1451,9 +1812,9 @@ window.__ModuleLoader__.load({
           props: function () { return { studio }; },
         });
 
-        // The right-sidebar tab is optional: the left Sidebar entry above is the
-        // plugin's primary surface, so a build without the tab service still
-        // shows the plugin instead of returning before registration.
+        // The right-sidebar tab is optional: the hub page above is the plugin's
+        // primary surface, so a build without the tab service still shows the
+        // panel instead of returning before registration.
         let tabs;
         try {
           tabs = typeof ctx.get === 'function' ? ctx.get('sidebarRightTabs') : ctx.sidebarRightTabs;

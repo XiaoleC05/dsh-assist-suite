@@ -79,10 +79,10 @@ function harness(options = {}) {
       enabled: true,
       configured: true,
       source: 'keyring',
-      sourceLabel: '侧边栏保存',
+      sourceLabel: '凭据存储',
       asrConfigured: true,
       asrSource: 'keyring',
-      asrSourceLabel: '侧边栏保存',
+      asrSourceLabel: '凭据存储',
       asrModel: 'Qwen/Qwen3-ASR-1.7B',
       polishModel: 'deepseek-ai/DeepSeek-V4.1-Flash',
       language: 'zh',
@@ -150,7 +150,7 @@ test('GET status returns key state, models, modes, and the current default', asy
     assert.equal(data.key.ref, 'SILICONFLOW_API_KEY');
     assert.equal(data.key.canSave, true);
     assert.equal(data.key.stored, false);
-    assert.equal(data.key.sourceLabel, '侧边栏保存');
+    assert.equal(data.key.sourceLabel, '凭据存储');
   } finally {
     h.dispose();
   }

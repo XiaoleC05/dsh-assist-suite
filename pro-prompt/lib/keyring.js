@@ -60,7 +60,7 @@ export function maskKey(value) {
 
 /** Source labels shared by the resolver and the key view. */
 export const SOURCE_LABELS = Object.freeze({
-  keyring: '侧边栏保存',
+  keyring: '凭据存储',
   config: '插件配置',
   'env-file': '配置文件',
   env: '环境变量',
