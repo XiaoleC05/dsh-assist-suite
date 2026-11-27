@@ -1,10 +1,13 @@
-// Resolve a configured API key (profile config, optional env file, or process
-// environment). It is deliberately not a key store: there is no UI and no
-// write path. The key never leaves the host process and is never logged.
+// Resolve a configured API key from, in order: the key saved in the sidebar
+// (credential store), the profile config, an optional env file, the process
+// environment, and finally any ambient value the credential seam still sees.
+// The key never leaves the host process and is never logged.
 
 import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+
+import { SOURCE_LABELS } from './keyring.js';
 
 const MAX_KEY_CHARS = 512;
 
@@ -57,6 +60,8 @@ export class KeyResolver {
     this.home = options.home || path.join(os.homedir(), '.dsh');
     this.env = options.env || process.env;
     this.fs = options.fs || fsPromises;
+    this.keyring = options.keyring !== null && typeof options.keyring === 'object'
+      && typeof options.keyring.readStored === 'function' ? options.keyring : null;
   }
 
   /** Absolute path of the configured .env file, without exposing it in status. */
@@ -70,11 +75,18 @@ export class KeyResolver {
   }
 
   /**
-   * Resolve the key and a safe source label.
-   * Order: explicit config override, optional env file, process environment.
-   * @returns {Promise<{key: string, source: 'config'|'env-file'|'env'|'none'}>}
+   * Resolve the key and its source layer.
+   * Order: sidebar-saved key, profile config, env file, process env, ambient.
+   * @returns {Promise<{key: string, source: 'keyring'|'config'|'env-file'|'env'|'none'}>}
    */
   async resolve() {
+    // A key saved in the sidebar is the most explicit statement the user made,
+    // so it outranks the profile config; removing it restores the layers below.
+    if (this.keyring !== null) {
+      const stored = await this.keyring.readStored();
+      if (typeof stored === 'string' && stored !== '') return { key: stored.slice(0, MAX_KEY_CHARS), source: 'keyring' };
+    }
+
     const configured = typeof this.config.apiKey === 'string' ? this.config.apiKey.trim() : '';
     if (configured !== '') return { key: configured.slice(0, MAX_KEY_CHARS), source: 'config' };
 
@@ -96,6 +108,13 @@ export class KeyResolver {
     if (typeof fromEnv === 'string' && fromEnv.trim() !== '') {
       return { key: fromEnv.trim().slice(0, MAX_KEY_CHARS), source: 'env' };
     }
+
+    // Last layer: project / user `.env` files that the credential provider sees
+    // but this process environment does not carry.
+    if (this.keyring !== null) {
+      const ambient = await this.keyring.readAmbient();
+      if (typeof ambient === 'string' && ambient !== '') return { key: ambient.slice(0, MAX_KEY_CHARS), source: 'env' };
+    }
     return { key: '', source: 'none' };
   }
 
@@ -105,13 +124,7 @@ export class KeyResolver {
     return {
       configured: resolved.key !== '',
       source: resolved.source,
-      sourceLabel: resolved.source === 'env-file'
-        ? '配置文件'
-        : resolved.source === 'env'
-          ? '环境变量'
-          : resolved.source === 'config'
-            ? '插件配置'
-            : '未配置',
+      sourceLabel: SOURCE_LABELS[resolved.source] || SOURCE_LABELS.none,
     };
   }
 }

@@ -1,25 +1,30 @@
 // pro-prompt — same-origin JSON routes on the existing DSH web server.
 //
 // The browser half has no generic host RPC in this build, so it uses the same
-// narrow route pattern as other DSH plugins. There are exactly four routes:
+// narrow route pattern as other DSH plugins. There are five paths:
 //
-//   GET  /pro-prompt/status         key status + models + current mode
-//   POST /pro-prompt/optimize       one prompt rewrite (SiliconFlow chat)
-//   POST /pro-prompt/voice/process  transcribe + polish one WAV
-//   POST /pro-prompt/default-mode   persist the UI's default mode
+//   GET    /pro-prompt/status         key status + models + current mode
+//   POST   /pro-prompt/optimize       one prompt rewrite (SiliconFlow chat)
+//   POST   /pro-prompt/voice/process  transcribe + polish one WAV
+//   POST   /pro-prompt/default-mode   persist the UI's default mode
+//   GET    /pro-prompt/key            where the key comes from (masked preview)
+//   POST   /pro-prompt/key            save a key pasted into the sidebar
+//   DELETE /pro-prompt/key            remove the sidebar-saved key
 //
-// There is deliberately no template route, no history route, and no key-save
-// route. Guards: method allow-list, same-origin check, optional connection
-// fence, bounded body, no-store responses, and errors that never carry a
-// credential or a filesystem path.
+// There is deliberately no template route and no history route. Guards: method
+// allow-list, same-origin check, optional connection fence, bounded body,
+// no-store responses, and errors that never carry a credential or a filesystem
+// path. No route returns the key itself.
 
 import { MODES, MODE_LABELS, normalizeMode } from './prompts.js';
 import { ProPromptError } from './errors.js';
+import { normalizeKeyInput } from './keyring.js';
 
 export const ROUTE_PREFIX = '/pro-prompt';
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_VOICE_BODY_BYTES = 12 * 1024 * 1024;
 const MAX_MODE_BODY_BYTES = 64 * 1024;
+const MAX_KEY_BODY_BYTES = 4 * 1024;
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 class HttpError extends Error {
@@ -132,6 +137,9 @@ function mapError(error) {
     if (error.code === 'ABORTED') return { status: 499, code: 'ABORTED', message: '请求已取消' };
     return { status: error.status, code: error.code, message: error.message };
   }
+  if (error !== null && typeof error === 'object' && typeof error.code === 'string' && typeof error.status === 'number') {
+    return { status: error.status, code: error.code, message: error.message };
+  }
   const message = error instanceof Error ? error.message : String(error);
   return { status: 500, code: 'INTERNAL', message: message.length > 300 ? message.slice(0, 300) : message };
 }
@@ -151,12 +159,58 @@ function buildStatus(voiceStatus, context) {
   };
 }
 
+/**
+ * The key card's data: overall presence, the source layer, and what the store
+ * itself holds. One key serves both ASR and chat, so the presence facts come
+ * from the voice status while the masked preview and the "saved here" flag come
+ * from the key ring. The value is never part of this view.
+ */
+async function buildKeyView(voiceStatus, context) {
+  const status = voiceStatus !== null && typeof voiceStatus === 'object' ? voiceStatus : {};
+  let store = { ref: '', available: false, canSave: false, writable: false, stored: false, masked: '' };
+  const keyring = context.keyring;
+  if (keyring !== null && typeof keyring === 'object' && typeof keyring.describe === 'function') {
+    try {
+      store = { ...store, ...(await keyring.describe()) };
+    } catch {
+      // A store that cannot describe itself degrades to the read-only view.
+    }
+  }
+  return {
+    ref: typeof store.ref === 'string' ? store.ref : '',
+    available: store.available === true,
+    canSave: store.canSave === true,
+    writable: store.writable === true,
+    stored: store.stored === true,
+    masked: typeof store.masked === 'string' ? store.masked : '',
+    configured: status.configured === true,
+    source: status.source,
+    sourceLabel: status.sourceLabel,
+    asrConfigured: status.asrConfigured === true,
+    asrSource: status.asrSource,
+    asrSourceLabel: status.asrSourceLabel,
+  };
+}
+
+/** Methods one route answers; GET implicitly answers HEAD. */
+function methodList(route) {
+  if (Array.isArray(route.methods) && route.methods.length > 0) {
+    const allowed = [];
+    for (const entry of route.methods) {
+      const method = String(entry).toUpperCase();
+      if (!allowed.includes(method)) allowed.push(method);
+      if (method === 'GET' && !allowed.includes('HEAD')) allowed.push('HEAD');
+    }
+    return allowed;
+  }
+  return route.method === 'GET' ? ['GET', 'HEAD'] : [String(route.method).toUpperCase()];
+}
+
 /** Build one route handler. */
 function createHandler(route, context) {
   return function handler(req, res) {
     const method = typeof req.method === 'string' ? req.method.toUpperCase() : 'GET';
-    const expected = route.method;
-    const allowed = expected === 'GET' ? ['GET', 'HEAD'] : [expected];
+    const allowed = methodList(route);
     if (!allowed.includes(method)) {
       res.statusCode = 405;
       res.setHeader('allow', allowed.join(', '));
@@ -192,7 +246,7 @@ function createHandler(route, context) {
 /**
  * Register every route on the optional web server.
  * @param {object} ctx - host plugin context
- * @param {object} options - { voice, optimizer, config, getDefaultMode, setDefaultMode, version, log }
+ * @param {object} options - { voice, optimizer, config, keyring, verifyKey, getDefaultMode, setDefaultMode, version, log }
  * @returns {() => void} disposer
  */
 export function registerRoutes(ctx, options) {
@@ -221,6 +275,8 @@ export function registerRoutes(ctx, options) {
     voice,
     optimizer,
     config: options.config,
+    keyring: options.keyring !== null && typeof options.keyring === 'object' ? options.keyring : null,
+    verifyKey: typeof options.verifyKey === 'function' ? options.verifyKey : null,
     getDefaultMode: options.getDefaultMode,
     getDefaultPersisted: options.getDefaultPersisted,
     setDefaultMode: options.setDefaultMode,
@@ -232,7 +288,7 @@ export function registerRoutes(ctx, options) {
       name: 'status', method: 'GET', path: ROUTE_PREFIX + '/status',
       async run() {
         const voiceStatus = await voice.status();
-        return buildStatus(voiceStatus, context);
+        return { ...buildStatus(voiceStatus, context), key: await buildKeyView(voiceStatus, context) };
       },
     },
     {
@@ -272,6 +328,62 @@ export function registerRoutes(ctx, options) {
         return await context.setDefaultMode(normalizeMode(requested));
       },
     },
+    {
+      name: 'key', methods: ['GET', 'POST', 'DELETE'], path: ROUTE_PREFIX + '/key',
+      async run({ req, method }) {
+        if (method === 'GET' || method === 'HEAD') {
+          return await buildKeyView(await voice.status(), context);
+        }
+        const keyring = context.keyring;
+        if (keyring === null || typeof keyring.save !== 'function' || typeof keyring.clear !== 'function') {
+          throw new HttpError(409, 'KEY_STORE_UNAVAILABLE', '当前 profile 没有可用的密钥存储；请在 profile 配置里设置 apiKey');
+        }
+        if (method === 'DELETE') {
+          const result = await keyring.clear();
+          const view = await buildKeyView(await voice.status(), context);
+          return {
+            ...view,
+            cleared: result !== null && typeof result === 'object' && Array.isArray(result.cleared) ? result.cleared : [],
+          };
+        }
+
+        const body = await readJsonBody(req, MAX_KEY_BODY_BYTES);
+        const normalized = normalizeKeyInput(body.apiKey);
+        if (!normalized.ok) throw new HttpError(400, 'KEY_INVALID', normalized.error);
+
+        const warnings = [];
+        let verified = null;
+        if (body.verify !== false && context.verifyKey !== null) {
+          const verification = await context.verifyKey(normalized.key);
+          if (verification !== null && typeof verification === 'object') {
+            verified = verification.verified === true ? true : verification.verified === false ? false : null;
+            if (verification.verified === false) {
+              throw new HttpError(
+                400,
+                'KEY_REJECTED',
+                typeof verification.message === 'string' && verification.message !== ''
+                  ? verification.message
+                  : '密钥校验未通过，请检查后重试',
+              );
+            }
+            if (typeof verification.message === 'string' && verification.message !== '') warnings.push(verification.message);
+          }
+        }
+
+        const saved = await keyring.save(normalized.key);
+        if (saved !== null && typeof saved === 'object' && typeof saved.warning === 'string' && saved.warning !== '') {
+          warnings.push(saved.warning);
+        }
+
+        const view = await buildKeyView(await voice.status(), context);
+        return {
+          ...view,
+          verified,
+          sink: saved !== null && typeof saved === 'object' && typeof saved.sink === 'string' ? saved.sink : null,
+          ...(warnings.length > 0 ? { warning: warnings.join('；') } : {}),
+        };
+      },
+    },
   ];
 
   const disposers = [];
@@ -302,4 +414,4 @@ export function registerRoutes(ctx, options) {
   };
 }
 
-export const internals = { originProblem, readJsonBody, mapError, safeMessage, MAX_BODY_BYTES, MAX_VOICE_BODY_BYTES };
+export const internals = { originProblem, readJsonBody, mapError, safeMessage, buildKeyView, methodList, MAX_BODY_BYTES, MAX_VOICE_BODY_BYTES, MAX_KEY_BODY_BYTES };

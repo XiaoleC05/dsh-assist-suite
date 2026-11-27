@@ -1,0 +1,243 @@
+// pro-prompt — key ring for the SiliconFlow API key.
+//
+// The sidebar key form writes here. The preferred sink is the harness
+// credential seam (`ctx.credentials`): it keeps the secret out of the profile
+// configuration, reports a masked preview, restricts the file to the OS user,
+// and re-resolves per request, so a key saved in the sidebar reaches the very
+// next transcription without a restart. A profile without that service falls
+// back to the config editor, the only other supported write path.
+//
+// The value never leaves this process through a response, a log line, or an
+// error message; callers only see a masked preview and a source label.
+
+import { safeMessage } from './errors.js';
+
+export const DEFAULT_KEY_REF = 'SILICONFLOW_API_KEY';
+export const MIN_KEY_CHARS = 8;
+export const MAX_KEY_CHARS = 512;
+
+const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const FORBIDDEN_IN_KEY = /[\u0000-\u0020\u007f]/;
+
+/** One key-ring failure with a stable code and an HTTP status. */
+export class KeyringError extends Error {
+  constructor(message, code = 'KEYRING_FAILED', status = 502) {
+    super(message);
+    this.name = 'KeyringError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** Accept a shell-identifier reference name, else the documented default. */
+export function resolveKeyRef(name) {
+  const candidate = typeof name === 'string' ? name.trim() : '';
+  return REF_PATTERN.test(candidate) ? candidate : DEFAULT_KEY_REF;
+}
+
+/**
+ * Normalize one pasted key.
+ * @param {unknown} value - raw form value
+ * @returns {{ok: true, key: string}|{ok: false, error: string}}
+ */
+export function normalizeKeyInput(value) {
+  if (typeof value !== 'string') return { ok: false, error: '密钥必须是文本' };
+  const key = value.trim();
+  if (key === '') return { ok: false, error: '请先粘贴或输入密钥' };
+  if (key.length < MIN_KEY_CHARS) return { ok: false, error: '密钥不足 ' + MIN_KEY_CHARS + ' 位，请检查是否只粘贴了一部分' };
+  if (key.length > MAX_KEY_CHARS) return { ok: false, error: '密钥过长，最多 ' + MAX_KEY_CHARS + ' 个字符' };
+  if (FORBIDDEN_IN_KEY.test(key)) return { ok: false, error: '密钥不能包含空格、换行或控制字符' };
+  return { ok: true, key };
+}
+
+/** Masked preview for display; too few characters to reconstruct the key. */
+export function maskKey(value) {
+  const characters = Array.from(typeof value === 'string' ? value.trim() : '');
+  if (characters.length === 0) return '';
+  if (characters.length <= 12) return '•'.repeat(characters.length);
+  return characters.slice(0, 6).join('') + '…' + characters.slice(-4).join('');
+}
+
+/** Source labels shared by the resolver and the key view. */
+export const SOURCE_LABELS = Object.freeze({
+  keyring: '侧边栏保存',
+  config: '插件配置',
+  'env-file': '配置文件',
+  env: '环境变量',
+  none: '未配置',
+});
+
+/**
+ * Read/write access to the credential store, plus the config-editor fallback.
+ *
+ * `fallback` may be null when the profile exposes neither mechanism; the key
+ * view then reports `canSave: false`, so the sidebar explains the situation
+ * instead of offering a dead button.
+ */
+export class Keyring {
+  /**
+   * @param {object} [options]
+   * @param {object|null} [options.credentials] - ctx.credentials, when mounted
+   * @param {string} [options.refName] - configured reference name
+   * @param {{save: Function, clear: Function, has?: Function}} [options.fallback] - config-editor port
+   * @param {Function} [options.log]
+   */
+  constructor(options) {
+    const source = options !== null && typeof options === 'object' ? options : {};
+    this.credentials = source.credentials !== null && typeof source.credentials === 'object' ? source.credentials : null;
+    this.ref = resolveKeyRef(source.refName);
+    this.fallback = source.fallback !== null && typeof source.fallback === 'object' ? source.fallback : null;
+    this.log = typeof source.log === 'function' ? source.log : () => {};
+  }
+
+  /** Whether the credential seam can store and describe this reference. */
+  get available() {
+    return this.credentials !== null
+      && typeof this.credentials.set === 'function'
+      && typeof this.credentials.unset === 'function'
+      && typeof this.credentials.describe === 'function'
+      && typeof this.credentials.resolve === 'function';
+  }
+
+  /** Whether any write path exists at all. */
+  get canSave() {
+    return this.available || this.fallbackWritable();
+  }
+
+  fallbackWritable() {
+    return this.fallback !== null && typeof this.fallback.save === 'function';
+  }
+
+  /**
+   * Store facts for the UI: never the value, never the file path.
+   * @returns {Promise<{ref: string, available: boolean, canSave: boolean, writable: boolean, stored: boolean, masked: string}>}
+   */
+  async describe() {
+    const base = {
+      ref: this.ref,
+      available: this.available,
+      canSave: this.canSave,
+      writable: this.available || this.fallbackWritable(),
+      stored: false,
+      masked: '',
+    };
+    if (!this.available) return base;
+    try {
+      const info = await this.credentials.describe(this.ref);
+      if (info === null || typeof info !== 'object') return base;
+      const stored = info.source === 'file' || typeof info.masked === 'string';
+      return {
+        ...base,
+        writable: info.writable !== false,
+        stored,
+        // The provider owns the preview; without one the UI shows a generic
+        // "已保存" state instead of guessing from a value this process never holds.
+        masked: stored && typeof info.masked === 'string' ? info.masked : '',
+      };
+    } catch (error) {
+      this.log('warn', 'pro-prompt.keyring-describe-failed', { message: safeMessage(error instanceof Error ? error.message : error) });
+      return base;
+    }
+  }
+
+  /**
+   * The key the store holds when the sidebar supplied it. Used by the resolver
+   * so a saved key outranks the profile config while an exported variable still
+   * acts as a fallback.
+   * @returns {Promise<string>} the stored key, or ''
+   */
+  async readStored() {
+    if (!this.available) return '';
+    try {
+      const info = await this.credentials.describe(this.ref);
+      if (info === null || typeof info !== 'object' || info.configured !== true) return '';
+      const stored = info.source === 'file' || typeof info.masked === 'string';
+      if (!stored) return '';
+      const resolved = await this.credentials.resolve(this.ref);
+      if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
+      return resolved.value.trim().slice(0, MAX_KEY_CHARS);
+    } catch (error) {
+      this.log('warn', 'pro-prompt.keyring-read-failed', { message: safeMessage(error instanceof Error ? error.message : error) });
+      return '';
+    }
+  }
+
+  /** Any value the credential seam resolves, including ambient layers. */
+  async readAmbient() {
+    if (!this.available) return '';
+    try {
+      const resolved = await this.credentials.resolve(this.ref);
+      if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
+      return resolved.value.trim().slice(0, MAX_KEY_CHARS);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Persist one key. The credential seam wins; the config editor is the
+   * fallback. An empty key belongs to {@link clear}.
+   * @param {string} value - key as typed or pasted
+   */
+  async save(value) {
+    const normalized = normalizeKeyInput(value);
+    if (!normalized.ok) throw new KeyringError(normalized.error, 'KEY_INVALID', 400);
+    if (this.available) {
+      try {
+        await this.credentials.set(this.ref, normalized.key);
+        this.log('info', 'pro-prompt.keyring-saved', { ref: this.ref, sink: 'credentials' });
+        return { sink: 'credentials' };
+      } catch (error) {
+        const detail = safeMessage(error instanceof Error ? error.message : error);
+        this.log('warn', 'pro-prompt.keyring-save-failed', { sink: 'credentials', message: detail });
+        if (!this.fallbackWritable()) throw new KeyringError('写入凭据存储失败：' + detail, 'KEY_STORE_WRITE_FAILED', 502);
+      }
+    }
+    if (this.fallbackWritable()) {
+      const result = await this.fallback.save(normalized.key);
+      if (result !== null && typeof result === 'object' && result.saved === false) {
+        throw new KeyringError(result.warning || '写入插件配置失败', 'KEY_CONFIG_WRITE_FAILED', 502);
+      }
+      this.log('info', 'pro-prompt.keyring-saved', { ref: this.ref, sink: 'config' });
+      return {
+        sink: 'config',
+        warning: result !== null && typeof result === 'object' && typeof result.warning === 'string' ? result.warning : undefined,
+      };
+    }
+    throw new KeyringError('当前 profile 没有可用的密钥写入通道', 'KEY_STORE_UNAVAILABLE', 409);
+  }
+
+  /** Remove the key from every writable layer this process owns. */
+  async clear() {
+    const cleared = [];
+    if (this.available) {
+      try {
+        await this.credentials.unset(this.ref);
+        cleared.push('credentials');
+      } catch (error) {
+        const detail = safeMessage(error instanceof Error ? error.message : error);
+        this.log('warn', 'pro-prompt.keyring-clear-failed', { sink: 'credentials', message: detail });
+        throw new KeyringError('移除凭据失败：' + detail, 'KEY_STORE_CLEAR_FAILED', 502);
+      }
+    }
+    if (this.fallback !== null && typeof this.fallback.clear === 'function') {
+      let present = true;
+      try {
+        if (typeof this.fallback.has === 'function') present = this.fallback.has() === true;
+      } catch {
+        present = true;
+      }
+      if (present) {
+        const result = await this.fallback.clear();
+        if (result !== null && typeof result === 'object' && result.saved === false) {
+          throw new KeyringError(result.warning || '移除插件配置中的密钥失败', 'KEY_CONFIG_WRITE_FAILED', 502);
+        }
+        cleared.push('config');
+      }
+    }
+    if (cleared.length === 0 && !this.canSave && !this.available) {
+      throw new KeyringError('当前 profile 没有可用的密钥存储', 'KEY_STORE_UNAVAILABLE', 409);
+    }
+    return { cleared };
+  }
+}

@@ -4,11 +4,14 @@
 // This host half owns:
 //   - the SiliconFlow ASR client for Qwen/Qwen3-ASR-1.7B;
 //   - the SiliconFlow chat client for DeepSeek-V4.1-Flash polish/optimization;
-//   - four narrow same-origin routes on the existing webServer;
+//   - the key ring behind the sidebar key form (credential store first, config
+//     editor as fallback) plus a save-time validity probe;
+//   - five narrow same-origin routes on the existing webServer;
 //   - the optional persistence of the UI's default mode through configEditor.
 //
-// There is no template store, no prompt history, no audio storage, and no key
-// store. "No extra storage" is a product requirement, not only a preference.
+// There is no template store, no prompt history, and no audio storage. The key
+// lives in the harness credential store (or, failing that, the profile config),
+// never in a plugin-owned file.
 
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +20,8 @@ import { DEFAULTS, resolveConfig } from './lib/config.js';
 import { SiliconFlowAsrClient } from './lib/asr.js';
 import { SiliconFlowChatClient } from './lib/chat.js';
 import { KeyResolver } from './lib/key.js';
+import { Keyring } from './lib/keyring.js';
+import { probeKey } from './lib/keycheck.js';
 import { Optimizer } from './lib/optimize.js';
 import { normalizeMode } from './lib/prompts.js';
 import { registerRoutes } from './lib/routes.js';
@@ -30,7 +35,7 @@ export const inject = ['webServer'];
 export const name = 'pro-prompt';
 
 /** Version reported by the package and diagnostics. */
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 /** Complete default configuration, exported for profile examples. */
 export { DEFAULTS };
@@ -91,6 +96,41 @@ function createLogger(ctx) {
 }
 
 /**
+ * Write one proPrompt field into the profile's existing configuration through
+ * the config editor. The editor owns the write and validates it; when it is not
+ * available the caller decides how to report that.
+ */
+async function persistProPromptField(ctx, patch, log) {
+  let editor;
+  let entry;
+  try {
+    editor = safeGet(ctx, 'configEditor');
+    entry = ctx !== null && typeof ctx === 'object' && ctx.fiber !== undefined ? ctx.fiber.entry : undefined;
+  } catch {
+    editor = undefined;
+    entry = undefined;
+  }
+  if (editor === null || editor === undefined || typeof editor.edit !== 'function' || entry === undefined || entry === null) {
+    return { persisted: false, warning: '当前 profile 不支持写入配置' };
+  }
+  try {
+    await editor.edit(entry, current => ({
+      ...(current || {}),
+      proPrompt: {
+        ...(current !== null && typeof current === 'object'
+          && current.proPrompt !== null && typeof current.proPrompt === 'object' ? current.proPrompt : {}),
+        ...patch,
+      },
+    }));
+    return { persisted: true };
+  } catch (error) {
+    const detail = safeMessage(error instanceof Error ? error.message : error);
+    log('warn', 'pro-prompt.profile-write-failed', { message: detail });
+    return { persisted: false, warning: '写入配置失败：' + detail };
+  }
+}
+
+/**
  * Persist the default mode in the profile's existing configuration, not in a
  * new file. The config editor owns the write and validates it; when it is not
  * available the value still applies to the current run and the UI says so.
@@ -126,6 +166,33 @@ async function persistDefaultMode(ctx, mode, log) {
 }
 
 /**
+ * The config-editor sink for the key ring. A profile that cannot persist the
+ * key still gets a working key for this run, so the port reports `saved: true`
+ * with a warning instead of failing the save the user just made.
+ */
+function createConfigKeyPort(ctx, runtimeConfig, log) {
+  return {
+    async save(value) {
+      runtimeConfig.apiKey = value;
+      const result = await persistProPromptField(ctx, { apiKey: value }, log);
+      if (result.persisted === true) return { saved: true };
+      return { saved: true, warning: result.warning + '；密钥已在本次运行生效，重启后需重新填写。' };
+    },
+    async clear() {
+      const hadKey = typeof runtimeConfig.apiKey === 'string' && runtimeConfig.apiKey !== '';
+      runtimeConfig.apiKey = '';
+      if (!hadKey) return { saved: true };
+      const result = await persistProPromptField(ctx, { apiKey: '' }, log);
+      if (result.persisted === true) return { saved: true };
+      return { saved: true, warning: result.warning + '；本次运行的内存密钥已清除。' };
+    },
+    has() {
+      return typeof runtimeConfig.apiKey === 'string' && runtimeConfig.apiKey !== '';
+    },
+  };
+}
+
+/**
  * Host plugin entry.
  * @param {object} ctx - Cordis host context
  * @param {object} [rawConfig] - loader row config
@@ -141,14 +208,20 @@ export function apply(ctx, rawConfig) {
     return undefined;
   }
 
-  // Runtime config is mutable only for the one UI preference that must change
-  // without recreating the services.
+  // Runtime config is mutable only for the values the UI changes without
+  // recreating the services: the default mode and the fallback-path key.
   const runtimeConfig = { ...config };
   let defaultPersisted = true;
   const home = resolveDshHome();
-  // One SiliconFlow key covers both ASR and chat; it is supplied through the
-  // profile-level config or SILICONFLOW_API_KEY.
-  const keyResolver = new KeyResolver({ config: runtimeConfig, home });
+  // One SiliconFlow key covers both ASR and chat. The sidebar writes it through
+  // the credential seam; the profile config editor is the fallback sink.
+  const keyring = new Keyring({
+    credentials: safeGet(ctx, 'credentials'),
+    refName: runtimeConfig.apiKeyEnvName,
+    fallback: createConfigKeyPort(ctx, runtimeConfig, log),
+    log,
+  });
+  const keyResolver = new KeyResolver({ config: runtimeConfig, home, keyring });
   const asr = new SiliconFlowAsrClient({ config: runtimeConfig, keyResolver, log });
   const chat = new SiliconFlowChatClient({ config: runtimeConfig, keyResolver, log });
   const voice = new VoiceService({ config: runtimeConfig, asr, chat });
@@ -166,6 +239,8 @@ export function apply(ctx, rawConfig) {
     config: runtimeConfig,
     voice,
     optimizer,
+    keyring,
+    verifyKey: key => probeKey({ apiKey: key, apiBase: runtimeConfig.apiBase }),
     getDefaultMode: () => runtimeConfig.defaultMode,
     getDefaultPersisted: () => defaultPersisted,
     setDefaultMode,
@@ -175,7 +250,7 @@ export function apply(ctx, rawConfig) {
 
   // Status is read lazily from the reference .env; a missing key is a normal,
   // displayable state, not an activation failure.
-  Promise.all([asr.status(), chat.status()]).then(([asrStatus, chatStatus]) => {
+  Promise.all([asr.status(), chat.status(), keyring.describe()]).then(([asrStatus, chatStatus, keyStore]) => {
     log('info', 'pro-prompt.ready', {
       asrConfigured: asrStatus.configured,
       asrSource: asrStatus.source,
@@ -184,6 +259,8 @@ export function apply(ctx, rawConfig) {
       chatSource: chatStatus.source,
       polishModel: runtimeConfig.polishModel,
       defaultMode: runtimeConfig.defaultMode,
+      keyStoreAvailable: keyStore !== null && keyStore !== undefined ? keyStore.available === true : false,
+      keyStoreCanSave: keyStore !== null && keyStore !== undefined ? keyStore.canSave === true : false,
     });
   }).catch((error) => {
     log('warn', 'pro-prompt.status-failed', {

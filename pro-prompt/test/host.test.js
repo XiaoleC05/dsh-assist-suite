@@ -29,6 +29,33 @@ function mockResponse() {
   };
 }
 
+function fakeCredentials() {
+  const state = { value: '', source: '' };
+  return {
+    state,
+    setCalls: [],
+    unsetCalls: [],
+    async resolve() {
+      if (state.value === '') return undefined;
+      return { value: state.value, source: state.source };
+    },
+    async describe() {
+      if (state.value === '') return { configured: false, writable: true };
+      return { configured: true, source: 'file', writable: true, masked: 'sk-e2e…3456' };
+    },
+    async set(ref, value) {
+      this.setCalls.push([ref, value]);
+      state.value = value;
+      state.source = 'file';
+    },
+    async unset(ref) {
+      this.unsetCalls.push(ref);
+      state.value = '';
+      state.source = '';
+    },
+  };
+}
+
 function harness(options = {}) {
   const registered = new Map();
   const webServer = {
@@ -42,6 +69,7 @@ function harness(options = {}) {
     fiber: { entry: { id: 'pro-prompt' } },
     get(name) {
       if (name === 'webServer') return webServer;
+      if (name === 'credentials' && options.credentials !== undefined) return options.credentials;
       if (name === 'configEditor' && options.editor !== false) {
         return {
           async edit(entry, change) {
@@ -83,6 +111,7 @@ test('apply registers only the pro-prompt routes and reads the reference .env', 
     assert.equal(h.registered.has('/pro-prompt/optimize'), true);
     assert.equal(h.registered.has('/pro-prompt/voice/process'), true);
     assert.equal(h.registered.has('/pro-prompt/default-mode'), true);
+    assert.equal(h.registered.has('/pro-prompt/key'), true);
     assert.equal(h.registered.has('/prompt-studio/state'), false);
     assert.equal(h.registered.has('/pro-prompt/templates'), false);
 
@@ -95,6 +124,8 @@ test('apply registers only the pro-prompt routes and reads the reference .env', 
     assert.equal(data.defaultMode, 'structure');
     assert.equal(data.defaultPersisted, true);
     assert.equal(JSON.stringify(data).includes('sk-host-test'), false);
+    assert.equal(data.key.stored, false);
+    assert.equal(data.key.canSave, true);
 
     await fs.access(path.join(home, 'storages')).then(
       () => assert.fail('the plugin must not create a storage directory'),
@@ -135,8 +166,58 @@ test('the default-mode route persists through the profile config editor when pre
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().data.persisted, true);
     assert.equal(h.edits.length, 1);
-    assert.equal(h.edits[0].next.defaultMode, 'structure');
+    assert.equal(h.edits[0].next.proPrompt.defaultMode, 'structure');
     assert.equal(h.edits[0].next.enabled, true);
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('the key route writes through the credential service and the resolver prefers it', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'pro-prompt-host-'));
+  const envFile = path.join(home, '.env');
+  await fs.writeFile(envFile, 'SILICONFLOW_API_KEY=sk-env-layer-123456\n', 'utf8');
+  try {
+    const credentials = fakeCredentials();
+    const h = harness({ credentials });
+    await apply(h.ctx, { apiKeyEnvFile: envFile });
+    const saved = await h.call('POST', '/pro-prompt/key', { apiKey: 'sk-sidebar-123456', verify: false });
+    assert.equal(saved.statusCode, 200);
+    assert.equal(saved.json().data.stored, true);
+    assert.equal(saved.json().data.source, 'keyring');
+    assert.equal(saved.json().data.verified, null);
+    assert.equal(saved.body.includes('sk-sidebar-123456'), false);
+    assert.deepEqual(credentials.setCalls, [['SILICONFLOW_API_KEY', 'sk-sidebar-123456']]);
+
+    const status = await h.call('GET', '/pro-prompt/status');
+    assert.equal(status.json().data.key.stored, true);
+    assert.equal(status.json().data.sourceLabel, '侧边栏保存');
+
+    const cleared = await h.call('DELETE', '/pro-prompt/key');
+    assert.equal(cleared.statusCode, 200);
+    assert.deepEqual(cleared.json().data.cleared, ['credentials']);
+    const after = await h.call('GET', '/pro-prompt/status');
+    assert.equal(after.json().data.source, 'env-file');
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('without the credential service the key route falls back to the profile config', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'pro-prompt-host-'));
+  try {
+    const h = harness();
+    await apply(h.ctx, {});
+    const saved = await h.call('POST', '/pro-prompt/key', { apiKey: 'sk-config-123456', verify: false });
+    assert.equal(saved.statusCode, 200);
+    assert.equal(saved.json().data.sink, 'config');
+    assert.equal(saved.json().data.configured, true);
+    assert.equal(h.edits.length, 1);
+    assert.equal(h.edits[0].next.proPrompt.apiKey, 'sk-config-123456');
+
+    const status = await h.call('GET', '/pro-prompt/status');
+    assert.equal(status.json().data.source, 'config');
+    assert.equal(JSON.stringify(status.json()).includes('sk-config-123456'), false);
   } finally {
     await fs.rm(home, { recursive: true, force: true });
   }

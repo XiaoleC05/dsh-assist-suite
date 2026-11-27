@@ -1,8 +1,8 @@
 {
   "name": "pro-prompt",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
-  "description": "输入增强（pro-prompt）：为 DeepSeek Harness 输入框提供语音输入与提示词优化。ASR 为 SiliconFlow Qwen3-ASR-1.7B，润色/优化为 SiliconFlow DeepSeek-V4.1-Flash。",
+  "description": "输入增强（pro-prompt）：为 DeepSeek Harness 输入框提供语音输入与提示词优化。ASR 为 SiliconFlow Qwen3-ASR-1.7B，润色/优化为 SiliconFlow DeepSeek-V4.1-Flash；API 密钥可在侧边栏直接填写并存入 DSH 凭据存储。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -28,7 +28,7 @@
   },
   "scripts": {
     "test": "node --test --test-force-exit \"test/*.test.js\"",
-    "check": "node --check index.js && node --check client.js && node --check lib/config.js && node --check lib/key.js && node --check lib/asr.js && node --check lib/errors.js && node --check lib/prompts.js && node --check lib/chat.js && node --check lib/voice.js && node --check lib/optimize.js && node --check lib/routes.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/config.js && node --check lib/key.js && node --check lib/asr.js && node --check lib/errors.js && node --check lib/prompts.js && node --check lib/chat.js && node --check lib/voice.js && node --check lib/optimize.js && node --check lib/routes.js && node --check lib/keyring.js && node --check lib/keycheck.js"
   },
   "keywords": [
     "deepseek-harness",
