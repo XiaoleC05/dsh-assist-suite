@@ -72,7 +72,7 @@ globalThis.document = {
   createElement() { return { dataset: {}, textContent: '' }; },
   head: { appendChild() {} },
 };
-await import('../../client-sources/pro-prompt.js');
+await import('../client.js');
 
 const plugin = captured.factory(function requireStub(name) {
   if (name === 'react') return ReactStub;
