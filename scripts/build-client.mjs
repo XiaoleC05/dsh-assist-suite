@@ -8,13 +8,13 @@
  * plugin object is created, and one plugin that applies all three is registered
  * under the bundle's package name.
  *
- * Sources live in each member package (confluence/client.js, pro-prompt/client.js)\n * plus the bundle's own surfaces in client-sources/.
+ * Sources live inside the modules (src/<module>/client.js) plus the bundle's own
+ * surfaces in src/client/.
  * Crisp's page is not composed: the quality gate is off by default and the host
- * side is only applied when config.crisp.enabled is true, so a always-registered
- * status page would be dead UI. Re-add ./crisp/client.js here if the
- * gate is turned on permanently.
- *
- * Run after changing any client source:
+ * side is only applied when config.crisp.enabled is true, so an always-registered
+ * status page would be dead UI. Re-add ./src/crisp/client.js here if the gate is
+ * turned on permanently.
+ * * Run after changing any client source:
  *   node scripts/build-client.mjs
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -27,10 +27,10 @@ const root = dirname(here)
 const packageName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name
 
 const SOURCES = [
-  'confluence/client.js',
-  'pro-prompt/client.js',
-  'client-sources/restart-row.js',
-  'client-sources/hub-assist.js',
+  'src/confluence/client.js',
+  'src/pro-prompt/client.js',
+  'src/client/restart-row.js',
+  'src/client/hub-assist.js',
 ]
 
 /** Capture the factory function text from a module-loader client file. */
@@ -75,3 +75,4 @@ const outFile = join(root, 'client.js')
 writeFileSync(outFile, out, 'utf8')
 execFileSync(process.execPath, ['--check', outFile], { stdio: 'pipe' })
 process.stdout.write(`wrote client.js (${out.length} bytes, ${parts.length} surfaces)\n`)
+

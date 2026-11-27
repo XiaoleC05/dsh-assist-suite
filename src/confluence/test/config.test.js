@@ -11,149 +11,18 @@ import { fileURLToPath } from 'node:url'
 import { DEFAULTS, publicConfig, resolveConfig } from '../lib/config.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const PATCH_PATH = path.join(ROOT, 'cordis.patch.yml')
 
 // ---------------------------------------------------------------------------
-// Minimal YAML-subset reader for the one bundle patch file (test-local only;
-// the plugin itself carries no YAML dependency).
+// defaults parity
 // ---------------------------------------------------------------------------
 
-/** @param {string} line */
-function stripComment(line) {
-  let quote = null
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i]
-    if (quote !== null) {
-      if (char === quote) quote = null
-      continue
-    }
-    if (char === "'" || char === '"') {
-      quote = char
-      continue
-    }
-    if (char === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i)
+test('UT-CONFIG-01 DEFAULTS are the single source of truth, complete, and frozen', () => {
+  // The fused bundle ships no per-module override row (assist-core carries
+  // `confluence: {}`), so DEFAULTS itself is the shipped configuration.
+  const { config: resolved } = resolveConfig({})
+  for (const section of Object.keys(DEFAULTS)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(resolved[section])), JSON.parse(JSON.stringify(DEFAULTS[section])), `resolveConfig({}) must keep DEFAULTS.${section}`)
   }
-  return line
-}
-
-/** @param {string} raw */
-function parseScalar(raw) {
-  if (raw === '' || raw === '~' || raw === 'null') return null
-  if (raw === '[]') return []
-  if (raw === '{}') return {}
-  if (raw === 'true') return true
-  if (raw === 'false') return false
-  if (/^-?\d+$/.test(raw)) return Number(raw)
-  if (/^-?\d+\.\d+$/.test(raw)) return Number(raw)
-  if ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith('"') && raw.endsWith('"'))) {
-    return raw.slice(1, -1)
-  }
-  return raw
-}
-
-/** @param {{indent: number, text: string}[]} lines @param {number} index @param {number} indent */
-function parseMapping(lines, index, indent) {
-  const value = {}
-  let i = index
-  while (i < lines.length) {
-    const line = lines[i]
-    if (line.indent < indent) break
-    if (line.indent > indent) {
-      i += 1
-      continue
-    }
-    if (line.text.startsWith('- ')) break
-    const colon = line.text.indexOf(':')
-    if (colon < 0) {
-      i += 1
-      continue
-    }
-    const key = line.text.slice(0, colon).trim()
-    const rest = line.text.slice(colon + 1).trim()
-    if (rest !== '') {
-      value[key] = parseScalar(rest)
-      i += 1
-      continue
-    }
-    if (i + 1 < lines.length && lines[i + 1].indent > indent) {
-      const child = parseNode(lines, i + 1, lines[i + 1].indent)
-      value[key] = child.value
-      i = child.next
-    } else {
-      value[key] = null
-      i += 1
-    }
-  }
-  return { value, next: i }
-}
-
-/** @param {{indent: number, text: string}[]} lines @param {number} index @param {number} indent */
-function parseSequence(lines, index, indent) {
-  const value = []
-  let i = index
-  while (i < lines.length) {
-    const line = lines[i]
-    if (line.indent !== indent || !line.text.startsWith('- ')) break
-    const rest = line.text.slice(2).trim()
-    if (rest === '') {
-      if (i + 1 < lines.length && lines[i + 1].indent > indent) {
-        const child = parseNode(lines, i + 1, lines[i + 1].indent)
-        value.push(child.value)
-        i = child.next
-      } else {
-        value.push(null)
-        i += 1
-      }
-      continue
-    }
-    if (/^[^:'"]+:/.test(rest) && !rest.startsWith("'") && !rest.startsWith('"')) {
-      const virtual = [{ indent: indent + 2, text: rest }, ...lines.slice(i + 1)]
-      const child = parseMapping(virtual, 0, indent + 2)
-      value.push(child.value)
-      i += child.next
-      continue
-    }
-    value.push(parseScalar(rest))
-    i += 1
-  }
-  return { value, next: i }
-}
-
-/** @param {{indent: number, text: string}[]} lines @param {number} index @param {number} indent */
-function parseNode(lines, index, indent) {
-  return lines[index].text.startsWith('- ') ? parseSequence(lines, index, indent) : parseMapping(lines, index, indent)
-}
-
-/** @param {string} source */
-function parseYamlSubset(source) {
-  const lines = []
-  for (const raw of source.split(/\r?\n/)) {
-    const stripped = stripComment(raw)
-    if (stripped.trim() === '') continue
-    lines.push({ indent: stripped.length - stripped.trimStart().length, text: stripped.trim() })
-  }
-  const root = parseNode(lines, 0, lines[0].indent)
-  assert.equal(root.next, lines.length, 'test YAML reader must consume the whole patch file')
-  return root.value
-}
-
-/** @returns {object} the bundle row config from cordis.patch.yml */
-function readPatchRowConfig() {
-  const parsed = parseYamlSubset(readFileSync(PATCH_PATH, 'utf8'))
-  assert.ok(Array.isArray(parsed) && parsed.length === 1, 'patch has one top-level list')
-  const insert = parsed[0].insert
-  assert.ok(Array.isArray(insert) && insert.length === 1, 'patch inserts one row')
-  assert.equal(insert[0].id, 'confluence')
-  return insert[0].config
-}
-
-// ---------------------------------------------------------------------------
-// defaults / patch parity
-// ---------------------------------------------------------------------------
-
-test('UT-CONFIG-01 DEFAULTS deep-equal the shipped cordis.patch.yml row config and are frozen', () => {
-  const patchConfig = readPatchRowConfig()
-  assert.deepEqual(JSON.parse(JSON.stringify(DEFAULTS)), patchConfig)
   assert.ok(Object.isFrozen(DEFAULTS), 'DEFAULTS must be frozen')
   for (const section of Object.keys(DEFAULTS)) {
     if (typeof DEFAULTS[section] === 'object' && DEFAULTS[section] !== null) {

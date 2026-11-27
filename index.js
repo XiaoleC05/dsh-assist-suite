@@ -3,20 +3,20 @@
  *
  * 一个插件主体同时承载：
  *   - Confluence：工作区总线 / 长期记忆 / 用户画像 / 风格卡（8 个工具 + 面板路由）
- *   - pro-prompt：输入框语音与提示词优化（面板路由 + 设置持久化）
+ *   - pro-prompt：输入框语音与提示词优化（面板路由 + 密钥设置）
  *   - Crisp 质量门禁（默认关闭，config.crisp.enabled 打开后才加载）
  *   - 合并后的浏览器模块（入口页 + 记忆面板 + 输入框按钮）
  *   - 「重启应用」路由：Windows 桌面端没有可用的重启入口，这里提供一个设置页按钮
  *     的后端（延迟拉起新的桌面实例，再退出旧的主进程）。
  *
- * 成员模块仍是各自目录里的 apply(ctx, config)；这里把它们挂到同一个插件主体上，
- * 插件列表里只出现一行。
+ * 三个功能是同一个插件里的模块（src/<module>/），各自导出 apply(ctx, config)，
+ * 由这里统一挂载；插件列表只有一行、只有一份清单。
  */
 import { spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
-import * as confluence from './confluence/index.js'
-import * as proPrompt from './pro-prompt/index.js'
-import * as crisp from './crisp/index.js'
+import * as confluence from './src/confluence/index.js'
+import * as proPrompt from './src/pro-prompt/index.js'
+import * as crisp from './src/crisp/index.js'
 
 export const name = 'assist-suite'
 
@@ -221,3 +221,4 @@ export function apply(ctx, config) {
     },
   }), 'assist-suite: restart route')
 }
+

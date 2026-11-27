@@ -1,0 +1,126 @@
+// Fused-entry integration: one plugin, three modules, one registration surface.
+//
+// Runs the real root entry with a service double, so a restructured tree that
+// loses a module, a tool, a route or the runtime skill fails here first.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import * as plugin from '../index.js'
+
+function fakeContext(serviceOverrides = {}) {
+  const tools = new Map()
+  const skills = []
+  const events = []
+  const routes = new Map()
+  const services = {
+    tools: {
+      register(definition) {
+        const name = definition.name ?? definition.id ?? 'tool-' + String(tools.size)
+        tools.set(name, definition)
+        return () => tools.delete(name)
+      },
+    },
+    webServer: {
+      getOrigin: () => 'http://127.0.0.1:1',
+      register(route) {
+        routes.set(route.path, route)
+        return () => routes.delete(route.path)
+      },
+    },
+    skills: {
+      register(definition) {
+        skills.push(definition)
+        return () => {}
+      },
+    },
+    connection: { requestRejection: () => undefined },
+    ...serviceOverrides,
+  }
+  // A real Cordis context exposes services both as properties and through get().
+  const ctx = {
+    ...services,
+    get: (name) => services[name],
+    on(event) {
+      events.push(event)
+      return () => {}
+    },
+    effect: (fn) => fn(),
+    logger: { info() {}, warn() {}, error() {} },
+    fiber: { entry: { id: 'assist-core' } },
+  }
+  return { ctx, tools, skills, events, routes }
+}
+
+test('the fused entry registers the memory tools, panel routes, input routes and restart routes', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+
+  const toolNames = [...harness.tools.keys()].sort()
+  assert.equal(toolNames.length, 8, 'the memory module owns eight tools: ' + toolNames.join(', '))
+  for (const name of ['confluence_board', 'confluence_context', 'confluence_inbox', 'confluence_memory', 'confluence_profile', 'confluence_recall', 'confluence_send', 'confluence_style']) {
+    assert.ok(toolNames.includes(name), 'missing tool ' + name)
+  }
+
+  for (const path of [
+    '/confluence/panel/ping',
+    '/pro-prompt/status',
+    '/pro-prompt/optimize',
+    '/pro-prompt/voice/process',
+    '/pro-prompt/default-mode',
+    '/pro-prompt/key',
+    '/assist-suite/restart/status',
+    '/assist-suite/restart',
+  ]) {
+    assert.ok(harness.routes.has(path), 'missing route ' + path)
+  }
+
+  assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality'])
+  assert.equal(harness.events.includes('llm/stream'), false, 'the quality gate stays off by default')
+})
+
+test('the input-enhancement status route answers with the current version and key view', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  const route = harness.routes.get('/pro-prompt/status')
+  const request = { method: 'GET', headers: {} }
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  await route.handler(request, response)
+  assert.equal(response.statusCode, 200)
+  const payload = JSON.parse(response.body)
+  assert.equal(payload.ok, true)
+  assert.equal(payload.data.version, '1.5.0')
+  assert.equal(payload.data.key.ref, 'SILICONFLOW_API_KEY')
+  assert.equal(typeof payload.data.key.canSave, 'boolean')
+  assert.equal(JSON.stringify(payload).includes('sk-'), false, 'the status must never carry a key')
+})
+
+test('the restart status route answers desktop facts through the resource handler', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  const route = harness.routes.get('/assist-suite/restart/status')
+  const response = await route.resource(new Request('http://127.0.0.1:1/assist-suite/restart/status'))
+  assert.equal(response.status, 200)
+  const payload = await response.json()
+  assert.equal(payload.ok, true)
+  assert.equal(typeof payload.desktop, 'boolean')
+  assert.equal(typeof payload.platform, 'string')
+})
+
+test('the quality gate hooks the model stream only when enabled', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: true } })
+  for (const event of ['llm/stream', 'session/event', 'session/disposed']) {
+    assert.ok(harness.events.includes(event), 'missing gate hook ' + event)
+  }
+})
+
+test('modules tolerate a profile without a web server, tools or skills service', () => {
+  const ctx = { get: () => undefined, on: () => () => {}, effect: (fn) => fn(), logger: { info() {}, warn() {}, error() {} } }
+  assert.doesNotThrow(() => plugin.apply(ctx, { confluence: {}, proPrompt: {} }))
+})

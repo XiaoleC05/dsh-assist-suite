@@ -1,17 +1,17 @@
 {
   "name": "dsh-assist-suite",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "对话助手：一个入口汇总长期记忆（Confluence）、输入增强（pro-prompt）与质量门禁（Crisp，默认关闭），并集成三者各自的页面。一个仓库、一个安装项。",
+  "description": "对话助手：单一插件（一个安装项、一份清单、一个浏览器模块）融合长期记忆（Confluence）、输入增强（pro-prompt）与质量门禁（Crisp，默认关闭）。",
   "icon": "icon.svg",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
-    "./confluence": "./confluence/index.js",
-    "./pro-prompt": "./pro-prompt/index.js",
-    "./crisp": "./crisp/index.js",
+    "./confluence": "./src/confluence/index.js",
+    "./pro-prompt": "./src/pro-prompt/index.js",
+    "./crisp": "./src/crisp/index.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
@@ -20,14 +20,18 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "confluence",
-    "pro-prompt",
-    "crisp",
+    "src",
     "locale/*.json",
     "docs",
+    "scripts",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
+  "scripts": {
+    "test": "node --test \"src/*/test/*.test.js\" \"test/*.test.js\"",
+    "check": "node scripts/check-syntax.mjs"
+  },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.19.0"
   },
@@ -49,3 +53,5 @@
     }
   }
 }
+
+

@@ -32,13 +32,12 @@ import {
   resolveConfig,
 } from "../lib/config.js";
 
-const PACKAGE_JSON = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
-);
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
-test("package version and config version agree", () => {
-  assert.equal(PLUGIN_VERSION, PACKAGE_JSON.version);
+test("the module reports a semver plugin version", () => {
+  // The fused bundle carries one manifest at its root; this module keeps its own
+  // protocol version, which only has to be a well-formed semver string.
+  assert.match(PLUGIN_VERSION, /^\d+\.\d+\.\d+$/);
 });
 
 test("defaults are defensive and observe-only", () => {

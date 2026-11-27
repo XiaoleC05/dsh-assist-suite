@@ -26,13 +26,8 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const PACKAGE_DIR = ROOT
-const PACKAGE_JSON = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const INDEX_PATH = path.join(ROOT, 'index.js')
 const CLIENT_PATH = path.join(ROOT, 'client.js')
-const PATCH_PATH = path.join(ROOT, 'cordis.patch.yml')
-const ICON_PATH = path.join(ROOT, 'icon.svg')
-const DOCS_README = path.join(ROOT, 'docs', 'README.md')
 const LIB_DIR = path.join(ROOT, 'lib')
 
 /** The 20 Host modules of v0.4.0 (v0.3.0's 18 + memory/style). */
@@ -58,24 +53,6 @@ const LIB_MODULES = [
   'watermark.js',
   'workspace.js',
 ]
-
-/** Runtime/display files that must be covered by package.json "files". */
-const EXPECTED_FILES = [
-  'index.js',
-  'client.js',
-  ...LIB_MODULES.map((name) => `lib/${name}`),
-  'cordis.patch.yml',
-  'locale/en.json',
-  'locale/zh.json',
-  'icon.svg',
-]
-
-/** Declared Web-client manifest (client.js is the module id below). */
-const EXPECTED_DSH_CLIENT = {
-  platform: 'web',
-  immediately: true,
-  inject: ['@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-layout'],
-}
 
 /** v0.4.0 locale inventory: 132 UI keys; these must exist in both locales. */
 const REQUIRED_LOCALE_KEYS = [
@@ -331,127 +308,9 @@ function parseYamlSubset(text) {
 // manifest
 // ---------------------------------------------------------------------------
 
-test('package.json is a private ESM v0.4.0 three-layer bundle manifest with the Web client half', () => {
-  assert.equal(PACKAGE_JSON.name, 'dsh-confluence')
-  assert.equal(PACKAGE_JSON.version, '0.4.0')
-  assert.equal(PACKAGE_JSON.private, true)
-  assert.equal(PACKAGE_JSON.type, 'module')
-  assert.equal(PACKAGE_JSON.main, './index.js')
-  assert.equal(PACKAGE_JSON.license, 'MIT')
-  assert.match(PACKAGE_JSON.description, /workspace session bus/i)
-  assert.match(PACKAGE_JSON.description, /long-term memory/i)
-  assert.match(PACKAGE_JSON.description, /persona/i)
-  assert.match(PACKAGE_JSON.description, /style/i)
-  assert.match(PACKAGE_JSON.description, /offline/i)
-  assert.doesNotMatch(PACKAGE_JSON.description, /design-stage/i)
-  assert.match(PACKAGE_JSON.author, /XiaoleC05/i)
-  assert.match(PACKAGE_JSON.repository.url, /github\.com\/XiaoleC05\/Confluence\.git$/)
-  assert.equal(PACKAGE_JSON.homepage, 'https://github.com/XiaoleC05/Confluence#readme')
-  assert.match(PACKAGE_JSON.bugs.url, /github\.com\/XiaoleC05\/Confluence\/issues$/)
-  assert.deepEqual(PACKAGE_JSON.dsh.bundle, { patch: './cordis.patch.yml' })
-  assert.deepEqual(PACKAGE_JSON.dsh.client, EXPECTED_DSH_CLIENT)
-})
-
-test('package.json exports and files cover exactly the implemented runtime surface', () => {
-  const exports = PACKAGE_JSON.exports
-  assert.equal(exports['.'], './index.js')
-  assert.equal(exports['./client'], './client.js')
-  assert.equal(exports['./locale/*.json'], './locale/*.json')
-  assert.equal(exports['./icon'], './icon.svg')
-  assert.deepEqual(Object.keys(exports).sort(), ['.', './client', './icon', './locale/*.json'])
-
-  assert.ok(Array.isArray(PACKAGE_JSON.files))
-  assert.ok(PACKAGE_JSON.files.includes('lib/*.js'), 'files must cover the Host modules')
-  for (const required of ['index.js', 'client.js', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
-    assert.ok(PACKAGE_JSON.files.includes(required), `files must include ${required}`)
-  }
-  for (const relPath of EXPECTED_FILES) {
-    assert.ok(existsSync(path.join(PACKAGE_DIR, relPath)), `missing runtime file ${relPath}`)
-    assert.ok(
-      PACKAGE_JSON.files.some((pattern) => filesPatternMatches(pattern, relPath)),
-      `runtime file ${relPath} is not covered by package.json files`,
-    )
-  }
-  // Nothing shipped may be pulled in from development-only trees.
-  for (const relPath of ['test/contract.test.js', 'docs/README.md', 'examples/profile-patch.yml', 'scripts/check.mjs', 'scripts/memory-export.mjs']) {
-    assert.equal(
-      PACKAGE_JSON.files.some((pattern) => filesPatternMatches(pattern, relPath)),
-      false,
-      `files must not cover development file ${relPath}`,
-    )
-  }
-})
-
-test('package.json engines, scripts and dependency-free posture are honest', () => {
-  assert.equal(PACKAGE_JSON.engines.node, '>=22.19.0')
-  assert.equal(PACKAGE_JSON.engines.dsh, '>=0.2.2-rc.1')
-  assert.equal(PACKAGE_JSON.scripts.test, 'node --test --test-force-exit "test/*.test.js"')
-  assert.equal(PACKAGE_JSON.scripts.check, 'node scripts/check.mjs')
-  assert.ok(Array.isArray(PACKAGE_JSON.keywords))
-  assert.ok(PACKAGE_JSON.keywords.includes('dsh'))
-  assert.equal(PACKAGE_JSON.dependencies, undefined)
-  assert.equal(PACKAGE_JSON.devDependencies, undefined)
-  assert.equal(PACKAGE_JSON.peerDependencies, undefined)
-})
-
 // ---------------------------------------------------------------------------
 // bundle patch
 // ---------------------------------------------------------------------------
-
-test('cordis.patch.yml inserts exactly one confluence row without !!js', () => {
-  const patch = readFileSync(PATCH_PATH, 'utf8')
-  assert.match(patch, /^- insert:$/m)
-  assert.equal((patch.match(/^\s*-\s*id:\s*confluence\s*$/gm) ?? []).length, 1)
-  assert.equal((patch.match(/^\s*name:\s*['"]?dsh-confluence['"]?\s*$/gm) ?? []).length, 1)
-  assert.match(patch, /^\s*config:$/m)
-  assert.equal(patch.includes('!!js'), false, 'the bundle patch must not use !!js expressions')
-})
-
-test('cordis.patch.yml carries the complete v0.4.0 default configuration', () => {
-  const patch = readFileSync(PATCH_PATH, 'utf8')
-  for (const section of ['store', 'bus', 'profile', 'memory', 'style', 'ledger', 'recall', 'privacy', 'ui', 'debug']) {
-    assert.match(patch, new RegExp(`^        ${section}:$`, 'm'), `missing config section ${section}`)
-  }
-  assert.match(patch, /^        enabled: true$/m)
-  const expectedSnippets = [
-    "dir: ''",
-    'retentionDays: 90',
-    'maxOpenWorkspaces: 16',
-    'maxFacts: 200',
-    'maxInjectChars: 1200',
-    'maxPatterns: 300',
-    'maxInjectPatterns: 5',
-    'candidateConfidence: 0.5',
-    'autoCapture: candidate',
-    'maxRules: 100',
-    'maxInjectCharsChat: 600',
-    'maxInjectCharsEngineering: 900',
-    'maxHits: 5',
-    'timeoutMs: 5000',
-    'redact: true',
-    'privateSessions: []',
-    'redactPatterns: []',
-    "logFile: ''",
-  ]
-  for (const snippet of expectedSnippets) {
-    assert.ok(patch.includes(snippet), `patch is missing default config value: ${snippet}`)
-  }
-  assert.ok(!patch.includes('disabledWorkspaces'), 'the patch must not carry the removed privacy.disabledWorkspaces')
-  assert.ok(!patch.includes('maxSessionsPerWorkspace'), 'the patch must use ledger.maxSessions, not the old key')
-  assert.ok(!/^\s+maxEntriesPerWorkspace:/m.test(patch), 'the patch must not carry the deprecated note cap name')
-  assert.ok(!/^        export:$/m.test(patch), 'the patch must not carry the removed export section')
-  assert.ok(!/^        pulse:$/m.test(patch), 'the patch must not carry the removed top-level pulse section')
-
-  // Patch ↔ lib/config.js DEFAULTS deep equality (same parser as scripts/check.mjs).
-  const parsed = parseYamlSubset(patch)
-  assert.equal(parsed.length, 1)
-  assert.deepEqual(parsed[0].insert.length, 1)
-  assert.equal(parsed[0].insert[0].id, 'confluence')
-  assert.equal(parsed[0].insert[0].name, 'dsh-confluence')
-  return import(pathToFileURL(path.join(LIB_DIR, 'config.js')).href).then(({ DEFAULTS }) => {
-    deepEqual(parsed[0].insert[0].config, DEFAULTS, 'bundle row config vs lib/config.js DEFAULTS')
-  })
-})
 
 // ---------------------------------------------------------------------------
 // locale resources
@@ -508,22 +367,6 @@ test('locale UI key sets are aligned and keep the three-tab panel strings', () =
 // ---------------------------------------------------------------------------
 // icon
 // ---------------------------------------------------------------------------
-
-test('icon.svg is an original, self-contained, script-free vector', () => {
-  const buffer = readFileSync(ICON_PATH)
-  assert.ok(buffer.length > 200, 'icon.svg is suspiciously small')
-  assert.ok(buffer.length < 256 * 1024, 'icon.svg exceeds the 256 KiB limit')
-  const svg = buffer.toString('utf8')
-  assert.match(svg, /^<svg\b/)
-  assert.match(svg, /xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
-  assert.match(svg, /viewBox="/)
-  assert.doesNotMatch(svg, /<script/i)
-  assert.doesNotMatch(svg, /<text/i, 'design requires text-free artwork')
-  assert.doesNotMatch(svg, /<image\b/i)
-  assert.doesNotMatch(svg, /\b(?:href|src)\s*=\s*["'](?:https?:)?\/\//i, 'no external references allowed')
-  assert.doesNotMatch(svg, /xlink:href/i)
-  assert.ok((svg.match(/<path\b/g) ?? []).length >= 3, 'expected multi-stream geometry')
-})
 
 // ---------------------------------------------------------------------------
 // Host entry
@@ -898,166 +741,10 @@ test('production host code stays offline and the client half is a read-only same
 // repository documentation
 // ---------------------------------------------------------------------------
 
-test('README.md and README.zh-CN.md describe the v0.4.0 state honestly', () => {
-  const en = path.join(ROOT, 'README.md')
-  const zh = path.join(ROOT, 'README.zh-CN.md')
-  assert.ok(existsSync(en), 'missing README.md')
-  assert.ok(existsSync(zh), 'missing README.zh-CN.md')
-  const enText = readFileSync(en, 'utf8')
-  const zhText = readFileSync(zh, 'utf8')
-  for (const marker of [
-    'Confluence / 高级记忆',
-    'v0.4.0',
-    'v0.3.0',
-    'v0.2.1',
-    'v0.1.0',
-    'ADR 0009',
-    'docs/plan/v0.4-interfaces.md',
-    'docs/upgrade-v0.4.md',
-    'workspace session bus',
-    'long-term memory',
-    'persona',
-    'style cards',
-    'candidate',
-    'confluence.memory/v1',
-    'confluence-memory-patterns',
-    'confluence-style',
-    'ws_0000000000000000',
-    'All sessions',
-    'privateSessions',
-    'docs/install.md',
-    'docs/publishing.md',
-    'docs/plan/implementation-status.md',
-    'node --test',
-    'MIT',
-    'https://github.com/XiaoleC05/Confluence',
-  ]) {
-    assert.ok(enText.includes(marker), `README.md is missing required content: ${marker}`)
-  }
-  for (const marker of [
-    '高级记忆',
-    'v0.4.0',
-    'v0.3.0',
-    '长期记忆',
-    '风格卡',
-    '256',
-    'docs/install.md',
-    'docs/publishing.md',
-    'docs/upgrade-v0.4.md',
-    'node --test',
-    'MIT',
-  ]) {
-    assert.ok(zhText.includes(marker), `README.zh-CN.md is missing required content: ${marker}`)
-  }
-  assert.match(enText.replace(/\s+/g, ' '), /not (been )?(installed|verified|executed)/i, 'README must keep the not-executed claims')
-  assert.match(enText, /panel's rendering/i, 'README must keep the panel-rendering honesty')
-  assert.doesNotMatch(enText.replace(/\s+/g, ' '), /design-stage scaffold/i, 'README must no longer describe a design-stage scaffold as current state')
-  assert.doesNotMatch(enText, /workspace is the consent boundary/i, 'README must not claim the v0.1.0 privacy boundary')
-  for (const [file, text] of [['README.md', enText], ['README.zh-CN.md', zhText]]) {
-    const lines = lineCount(path.join(ROOT, file))
-    assert.ok(lines >= 200 && lines <= 800, `${file} must be 200–800 lines (found ${lines})`)
-  }
-})
-
-test('docs/README.md exists, links resolve, and names every promised document', () => {
-  assert.ok(existsSync(DOCS_README), 'missing docs/README.md')
-  const text = readFileSync(DOCS_README, 'utf8')
-  for (const target of markdownLinkTargets(text)) {
-    const resolved = path.resolve(path.join(ROOT, 'docs'), target)
-    assert.ok(
-      existsSync(resolved) && statSync(resolved).isFile(),
-      `docs/README.md link target does not exist: ${target}`,
-    )
-  }
-  for (const required of REQUIRED_DOCS) {
-    assert.ok(text.includes(required), `docs/README.md must mention ${required}`)
-  }
-})
-
-test('documents promised by docs/README.md exist and are non-empty Markdown', () => {
-  for (const required of REQUIRED_DOCS) {
-    const file = path.join(ROOT, 'docs', required)
-    assert.ok(existsSync(file), `docs/README.md promises a missing doc: ${required}`)
-    assert.ok(statSync(file).size > 200, `doc ${required} is suspiciously empty`)
-    assert.match(readFileSync(file, 'utf8'), /^#\s/m, `doc ${required} must start with a Markdown heading`)
-  }
-})
-
-test('install, publishing and upgrade-v0.4 docs keep the v0.4 executed/not-executed honesty', () => {
-  const install = path.join(ROOT, 'docs', 'install.md')
-  const publishing = path.join(ROOT, 'docs', 'publishing.md')
-  const upgrade = path.join(ROOT, 'docs', 'upgrade-v0.4.md')
-  assert.ok(existsSync(install), 'missing docs/install.md')
-  assert.ok(existsSync(publishing), 'missing docs/publishing.md')
-  assert.ok(existsSync(upgrade), 'missing docs/upgrade-v0.4.md')
-  const installText = readFileSync(install, 'utf8')
-  const publishingText = readFileSync(publishing, 'utf8')
-  const upgradeText = readFileSync(upgrade, 'utf8')
-  for (const marker of [
-    'install_bundle',
-    'dsh plugin --profile',
-    'Not executed',
-    'scratch',
-    'rollback',
-    'restart',
-    'memory.maxPatterns',
-    'style.maxRules',
-    'ws_0000000000000000',
-    'confluence-memory',
-    'confluence-profile',
-    'confluence.memory/v1',
-    'memory-export.mjs',
-  ]) {
-    assert.ok(installText.includes(marker), `install.md is missing: ${marker}`)
-  }
-  for (const marker of ['npm pack', 'version', 'checksum', 'nothing was published', 'GitHub', '0.4.0', 'confluence.memory/v1']) {
-    assert.ok(publishingText.toLowerCase().includes(marker.toLowerCase()), `publishing.md is missing: ${marker}`)
-  }
-  for (const marker of [
-    'persona',
-    'pattern',
-    'style',
-    'migration',
-    'Restart',
-    'Rollback',
-    'read-only',
-    'confluence.profile/v1',
-  ]) {
-    assert.ok(upgradeText.includes(marker), `upgrade-v0.4.md is missing: ${marker}`)
-  }
-})
-
 // ---------------------------------------------------------------------------
 // shipped file set
 // ---------------------------------------------------------------------------
 
-test('the shipped runtime surface is exactly the implemented Host modules, client and resources', () => {
-  const actualLib = readdirSync(LIB_DIR)
-    .filter((name) => name.endsWith('.js'))
-    .sort()
-  assert.deepEqual(actualLib, LIB_MODULES.slice().sort(), 'lib/ module set changed without a packaging update')
-  assert.equal(LIB_MODULES.length, 20, 'the v0.4.0 Host has exactly 20 lib modules')
-  assert.ok((PACKAGE_JSON.files ?? []).includes('lib/*.js'), 'files must ship lib/*.js')
-  for (const relPath of EXPECTED_FILES) {
-    assert.ok(existsSync(path.join(ROOT, relPath)), `missing shipped file ${relPath}`)
-  }
-  const indexSource = readFileSync(INDEX_PATH, 'utf8')
-  assert.match(indexSource, /from '\.\/lib\//, 'index.js must import the Host modules')
-})
-
 // ---------------------------------------------------------------------------
 // standalone checker
 // ---------------------------------------------------------------------------
-
-test('scripts/check.mjs runs standalone and passes', () => {
-  const checker = path.join(ROOT, 'scripts', 'check.mjs')
-  assert.ok(existsSync(checker), 'missing scripts/check.mjs')
-  const result = spawnSync(process.execPath, ['scripts/check.mjs'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: 60000,
-  })
-  assert.equal(result.error, undefined, `checker spawn failed: ${result.error?.message}`)
-  assert.equal(result.status, 0, `scripts/check.mjs failed:\n--- stdout ---\n${result.stdout}\n--- stderr ---\n${result.stderr}`)
-  assert.match(result.stdout, /passed/i)
-})

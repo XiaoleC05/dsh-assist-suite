@@ -16,16 +16,16 @@
 
 ## 包含
 
-- 8 个 Confluence 工具（board / context / send / inbox / profile / memory / style / recall）与只读面板。
+- 8 个 Confluence 工具（board / context / send / inbox / profile / memory / style / recall）与只读面板，全部在 `src/confluence/`。
 - 输入框左侧语音与优化按钮。
 - Crisp 质量门禁（默认不加载）。
 
 ## 维护
 
-入口页在 `client-sources/hub-assist.js`；改界面后运行 `node scripts/build-client.mjs`；改宿主代码后重启 DSH 或重载 bundle。
+入口页在 `src/client/hub-assist.js`，模块界面在 `src/<module>/client.js`；改界面后运行 `node scripts/build-client.mjs`；改宿主代码后重启 DSH 或重载 bundle。验证用 `npm test` 与 `npm run check`。
 
 ## 已知限制
 
 - 只有一行插件，功能不能单独整行停用；Crisp 用配置开关。
-- 界面合并在同一个浏览器模块里，任一界面报错会影响整块界面加载。
+- 界面合并在同一个浏览器模块里（`client.js`），任一界面报错会影响整块界面加载。
 - 打开 Crisp 需要额外提供评审凭据或改用 `critic: harness`。
