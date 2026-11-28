@@ -155,3 +155,58 @@ test('modules tolerate a profile without a web server, tools or skills service',
   assert.doesNotThrow(() => plugin.apply(ctx, { confluence: {}, proPrompt: {} }))
 })
 
+test('POST /assist-suite/restart hands the restart to the helper instead of killing the host', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  const route = harness.routes.get('/assist-suite/restart')
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  const request = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    resume() {},
+    async *[Symbol.asyncIterator]() {},
+  }
+  const previousNode = process.env.ELECTRON_RUN_AS_NODE
+  const previousDryRun = process.env.ASSIST_SUITE_RESTART_DRY_RUN
+  process.env.ELECTRON_RUN_AS_NODE = '1'
+  process.env.ASSIST_SUITE_RESTART_DRY_RUN = '1'
+  try {
+    await route.handler(request, response)
+  } finally {
+    if (previousNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE
+    else process.env.ELECTRON_RUN_AS_NODE = previousNode
+    if (previousDryRun === undefined) delete process.env.ASSIST_SUITE_RESTART_DRY_RUN
+    else process.env.ASSIST_SUITE_RESTART_DRY_RUN = previousDryRun
+  }
+  assert.equal(response.statusCode, 202)
+  assert.deepEqual(JSON.parse(response.body), { ok: true })
+})
+
+test('POST /assist-suite/restart explains a non-desktop host with 409', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  const route = harness.routes.get('/assist-suite/restart')
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  const request = { method: 'POST', headers: {}, resume() {}, async *[Symbol.asyncIterator]() {} }
+  const previous = process.env.ELECTRON_RUN_AS_NODE
+  delete process.env.ELECTRON_RUN_AS_NODE
+  try {
+    await route.handler(request, response)
+  } finally {
+    if (previous !== undefined) process.env.ELECTRON_RUN_AS_NODE = previous
+  }
+  assert.equal(response.statusCode, 409)
+  assert.equal(JSON.parse(response.body).error.code, 'not-desktop')
+})

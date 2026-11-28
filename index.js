@@ -12,8 +12,8 @@
  * 三个功能是同一个插件里的模块（src/<module>/），各自导出 apply(ctx, config)，
  * 由这里统一挂载；插件列表只有一行、只有一份清单。
  */
-import { spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
+import { isDesktopHost, relaunchDesktop } from './src/restart.js'
 import * as confluence from './src/confluence/index.js'
 import * as proPrompt from './src/pro-prompt/index.js'
 import * as crisp from './src/crisp/index.js'
@@ -104,38 +104,9 @@ function guard(ctx, requestLike) {
   }
 }
 
-/** Whether this Host runs as the Electron Desktop Host (its execPath is the app). */
-function isDesktopHost() {
-  return process.env.ELECTRON_RUN_AS_NODE === '1'
-}
-
-/** Launch a fresh desktop instance after the current one exits. */
-function relaunchDesktop() {
-  const exe = typeof process.execPath === 'string' ? process.execPath : ''
-  if (exe.length === 0) return { ok: false, code: 'no-executable' }
-  if (!isDesktopHost()) return { ok: false, code: 'not-desktop' }
-  const env = { ...process.env }
-  delete env.ELECTRON_RUN_AS_NODE
-  try {
-    const launcher = process.platform === 'win32'
-      ? spawn('cmd.exe', ['/d', '/s', '/c', `ping -n 4 127.0.0.1 >nul & start "" "${exe}"`], {
-        detached: true, stdio: 'ignore', windowsHide: true, env,
-      })
-      : spawn(exe, [], { detached: true, stdio: 'ignore', env })
-    launcher.unref()
-  } catch (error) {
-    return { ok: false, code: 'spawn-failed', message: error instanceof Error ? error.message : String(error) }
-  }
-  // Let the HTTP response flush, then stop the desktop main process; the delayed
-  // launcher above starts a fresh instance after the old one is gone.
-  setTimeout(() => {
-    try { process.kill(process.ppid, 'SIGTERM') } catch { /* already gone */ }
-    setTimeout(() => {
-      try { process.exit(0) } catch { /* already exiting */ }
-    }, 300)
-  }, 400)
-  return { ok: true }
-}
+// Restarting is delegated to a detached helper (src/restart.js): a plugin host is
+// a desktop child process, so killing the app here would take the host down
+// before any relauncher could run.
 
 /**
  * 组装融合插件。

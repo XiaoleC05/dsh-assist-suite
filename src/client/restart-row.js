@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
         title: '重启应用',
         description: '修改需要重启才生效的配置（例如开发者工具开关、插件的安装与停用）后，点这里会关闭当前窗口并自动重新打开。已保存的会话不受影响。',
         button: '重启',
+        confirmButton: '确认重启',
         confirming: '重启中…',
         failed: '重启请求失败，请稍后重试，或手动退出后重新打开。',
         canceled: '已取消。',
@@ -26,6 +27,7 @@ window.__ModuleLoader__.load({
         title: 'Restart app',
         description: 'After changing settings that only apply on restart (developer tools, plugin installs or removals), this closes the window and reopens it automatically. Saved sessions are kept.',
         button: 'Restart',
+        confirmButton: 'Confirm restart',
         confirming: 'Restarting…',
         failed: 'The restart request failed. Try again, or quit and reopen manually.',
         canceled: 'Canceled.',
@@ -46,13 +48,27 @@ window.__ModuleLoader__.load({
     }
 
     function RestartRow({ t }) {
+      // No window.confirm here: the desktop shell sets `disableDialogs: true`, so
+      // confirm() answers false without showing anything and would swallow the
+      // click. A two-step button is the confirmation.
       const [phase, setPhase] = React.useState('idle')
-      const restart = async () => {
+      const resetTimer = React.useRef(null)
+
+      React.useEffect(function () {
+        return function () {
+          if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+        }
+      }, [])
+
+      const restart = async function () {
         if (phase === 'restarting') return
-        const confirmed = typeof window.confirm === 'function'
-          ? window.confirm(t('title') + '：' + t('description'))
-          : true
-        if (!confirmed) return
+        if (phase === 'idle') {
+          setPhase('confirm')
+          if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+          resetTimer.current = setTimeout(function () { setPhase('idle') }, 4000)
+          return
+        }
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
         setPhase('restarting')
         try {
           const response = await fetch('/assist-suite/restart', {
@@ -61,7 +77,7 @@ window.__ModuleLoader__.load({
             body: '{}',
           })
           if (!response.ok) throw new Error('HTTP ' + String(response.status))
-          // The Host exits right after responding; keep the label until the window closes.
+          // The Host hands the restart to its helper; the window closes next.
         } catch {
           setPhase('failed')
         }
@@ -73,10 +89,14 @@ window.__ModuleLoader__.load({
           phase === 'failed' ? h('span', { style: { ...descStyle, color: 'var(--dsw-alias-state-error-primary)' }, role: 'alert' }, t('failed')) : null),
         h('button', {
           type: 'button',
-          style: { ...buttonStyle, opacity: phase === 'restarting' ? 0.6 : 1 },
+          style: {
+            ...buttonStyle,
+            opacity: phase === 'restarting' ? 0.6 : 1,
+            ...(phase === 'confirm' ? { borderColor: 'var(--dsw-alias-state-warn-primary)', color: 'var(--dsw-alias-state-warn-primary)' } : {}),
+          },
           disabled: phase === 'restarting',
           onClick: () => { restart() },
-        }, phase === 'restarting' ? t('confirming') : t('button')))
+        }, phase === 'restarting' ? t('confirming') : phase === 'confirm' ? t('confirmButton') : t('button')))
     }
 
     return {
