@@ -184,3 +184,29 @@ test('a profile without a system prompt still serves the picker', async () => {
   assert.equal(response.statusCode, 200)
   assert.equal(mounted.getState().selections.reply, DEFAULTS.selections.reply)
 })
+
+test('the checker reads assistant text and ignores code spans', async () => {
+  const { findHits, stripCode, textOfStream, recordHits, createCheckStats } = await import('../src/style/check.js')
+
+  const stream = [
+    { type: 'text-delta', index: 0, text: '这套方案' },
+    { type: 'text-delta', index: 0, text: '可以赋能团队。' },
+    { type: 'text-delta', index: 1, text: '\n再补一句闭环。' },
+  ]
+  assert.equal(textOfStream(stream), '这套方案可以赋能团队。\n再补一句闭环。')
+  assert.equal(textOfStream([{ type: 'block-end', index: 0, block: { type: 'text', text: '兜底文本' } }]), '兜底文本')
+  assert.equal(textOfStream(undefined), '')
+
+  assert.equal(stripCode('看 `赋能` 这个词'), '看   这个词')
+  assert.equal(stripCode('```js\nconst a = 1 // 赋能\n```\n正文'), ' \n正文')
+  assert.deepEqual(findHits('这套方案可以赋能团队，形成闭环。', ['赋能', '闭环', '抓手']), ['赋能', '闭环'])
+  assert.deepEqual(findHits('示例：`赋能` 出现在代码里', ['赋能']), [])
+  assert.deepEqual(findHits('clean prose', ['赋能']), [])
+
+  const stats = createCheckStats()
+  for (let index = 0; index < 25; index += 1) recordHits(stats, ['赋能'], index)
+  assert.equal(stats.hits, 25)
+  assert.equal(stats.byWord['赋能'], 25)
+  assert.equal(stats.recent.length, 20)
+  assert.equal(stats.recent.at(-1).at, 24)
+})

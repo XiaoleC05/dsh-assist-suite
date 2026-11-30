@@ -4,7 +4,7 @@
  * 一个插件主体同时承载：
  *   - Confluence：工作区总线 / 长期记忆 / 用户画像 / 风格卡（8 个工具 + 面板路由）
  *   - pro-prompt：输入框语音与提示词优化（面板路由 + 密钥设置）
- *   - Crisp 质量门禁（默认关闭，config.crisp.enabled 打开后才加载）
+ *   - 风格预设：按场景注入表达风格，并在回复落地时检查禁用词
  *   - 合并后的浏览器模块（入口页 + 记忆面板 + 输入框按钮）
  *   - 「重启应用」路由：Windows 桌面端没有可用的重启入口，这里提供一个设置页按钮
  *     的后端（延迟拉起新的桌面实例，再退出旧的主进程）。
@@ -17,7 +17,6 @@ import { isDesktopHost, relaunchDesktop } from './src/restart.js'
 import { JSON_HEADERS, guard } from './src/web.js'
 import * as confluence from './src/confluence/index.js'
 import * as proPrompt from './src/pro-prompt/index.js'
-import * as crisp from './src/crisp/index.js'
 import * as style from './src/style/index.js'
 
 export const name = 'assist-suite'
@@ -25,11 +24,10 @@ export const name = 'assist-suite'
 /** 成员可能用到的服务并集。 */
 export const inject = ['tools', 'webServer', 'systemPrompt', 'subprocess', 'workingDirectory', 'llm']
 
-/** 融合配置：每个成员拿自己的 section；Crisp 有独立的 enabled 开关。 */
+/** 融合配置：每个模块拿自己的 section。 */
 export const Config = z.object({
   confluence: z.any(),
   proPrompt: z.any(),
-  crisp: z.any(),
   style: z.any(),
 })
 
@@ -97,10 +95,6 @@ export function apply(ctx, config) {
   const promptConfig = config?.proPrompt
   proPrompt.apply(ctx, promptConfig !== null && typeof promptConfig === 'object' ? promptConfig : {})
 
-  const crispConfig = config?.crisp
-  if (crispConfig !== null && typeof crispConfig === 'object' && crispConfig.enabled === true) {
-    crisp.apply(ctx, crispConfig)
-  }
 
   const styleConfig = config?.style
   style.apply(ctx, styleConfig !== null && typeof styleConfig === 'object' ? styleConfig : {})

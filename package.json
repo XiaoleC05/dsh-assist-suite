@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "对话助手：单一插件（一个安装项、一份清单、一个浏览器模块）融合长期记忆（Confluence）、输入增强（pro-prompt）与质量门禁（Crisp，默认关闭）。",
+  "description": "对话助手：单一插件（一个安装项、一份清单、一个浏览器模块）融合长期记忆（Confluence）、输入增强（pro-prompt）与风格预设（15 种风格 × 4 个场景）。",
   "icon": "icon.svg",
   "main": "./index.js",
   "exports": {
@@ -11,7 +11,6 @@
     "./client": "./client.js",
     "./confluence": "./src/confluence/index.js",
     "./pro-prompt": "./src/pro-prompt/index.js",
-    "./crisp": "./src/crisp/index.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
@@ -53,5 +52,6 @@
     }
   }
 }
+
 
 

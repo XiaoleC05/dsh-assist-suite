@@ -1,14 +1,13 @@
 # dsh-assist-suite — 一个 bundle 的完整 loader 行。
 #
-# 只有一个融合插件行：根 index.js 把 Confluence、pro-prompt 与 Crisp（默认关闭）
+# 只有一个融合插件行：根 index.js 把长期记忆、输入增强与风格预设
 # 挂到同一个插件主体上，同时发布合并后的 client.js。
 #
 # 成员配置是融合配置里的 section：
 #   confluence: Confluence 的完整配置（缺省用成员内部默认值）
 #   proPrompt:  pro-prompt 的完整配置（缺省用成员内部默认值）
-#   crisp:       { enabled: false } —— 设为 true 才加载质量门禁
 #
-# 行 id 用 assist-core；整组停用用 set_bundle，Crisp 用 config.crisp.enabled 控制。
+# 行 id 用 assist-core；整组停用用 set_bundle。
 
 - insert:
     - id: assist-core
@@ -16,8 +15,6 @@
       config:
         confluence: {}
         proPrompt: {}
-        crisp:
-          enabled: false
         # 风格预设：页面「对话助手 → 风格」改，保存后写回这里。
         style:
           selections:
@@ -25,3 +22,5 @@
             code: senior-engineer
             docs: manual
             webCopy: plain-product
+
+

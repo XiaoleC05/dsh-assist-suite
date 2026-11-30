@@ -3,17 +3,13 @@
  * Build client.js — the single browser module of this bundle.
  *
  * A DSH bundle owns exactly one client module (id = package name), so the three
- * former client halves (Confluence panel, pro-prompt input controls, Crisp
- * status page) are composed here: each source file's factory is captured, its
- * plugin object is created, and one plugin that applies all three is registered
- * under the bundle's package name.
+ * former client halves (Confluence panel, pro-prompt input controls) are composed
+ * here: each source file's factory is captured, its plugin object is created, and
+ * one plugin that applies all of them is registered under the bundle's package
+ * name.
  *
  * Sources live inside the modules (src/<module>/client.js) plus the bundle's own
  * surfaces in src/client/.
- * Crisp's page is not composed: the quality gate is off by default and the host
- * side is only applied when config.crisp.enabled is true, so an always-registered
- * status page would be dead UI. Re-add ./src/crisp/client.js here if the gate is
- * turned on permanently.
  * * Run after changing any client source:
  *   node scripts/build-client.mjs
  */

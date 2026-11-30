@@ -17,7 +17,7 @@
 | `index.js` | 唯一 Host 入口：挂载三个模块、重启路由、输出质量技能 |
 | `src/confluence/` | 长期记忆模块（`lib/` 宿主实现、`client.js` 面板、8 个工具 + 7 条只读路由） |
 | `src/pro-prompt/` | 输入增强模块（`lib/` 宿主实现、`client.js` 输入框按钮、密钥路由） |
-| `src/crisp/` | 质量门禁模块（默认不加载，`config.crisp.enabled` 打开才生效） |
+| `src/style/` | 风格预设模块：15 种风格、4 个场景、系统提示段、禁用词检查 |
 | `src/style/` | 风格预设模块：15 种风格目录、4 个场景槽位、系统提示段与选择路由 |
 | `src/client/` | bundle 自有界面：入口页 `hub-assist.js`、风格页 `style-tab.js`、设置页重启行 `restart-row.js` |
 | `client.js` | 合并后的浏览器模块，由 `scripts/build-client.mjs` 生成 |
@@ -30,8 +30,6 @@
 ```yaml
 confluence: {}     # 缺省用模块默认值
 proPrompt: {}      # 缺省用模块默认值
-crisp:
-  enabled: false   # 设为 true 才加载质量门禁
 style:
   selections:      # 四类产物各选一种风格；页面上改，写回这里
     reply: im-peer
@@ -50,6 +48,6 @@ style:
 
 ## 注意
 
-- 插件列表只有一行 `assist-core`；三个功能不能分别整行停用，Crisp 用配置开关。
+- 插件列表只有一行 `assist-core`；功能不能分别整行停用，风格预设用配置里的 `style` 段控制。
 - 唯一的清单、图标、入口与浏览器产物都在仓库根；模块目录只放代码、测试与设计文档。
 - Confluence 的存储路径与数据格式不变，历史数据继续可用。

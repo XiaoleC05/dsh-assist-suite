@@ -9,6 +9,7 @@
 import { SCENARIOS, stylesByGroup } from './catalog.js'
 import { DEFAULTS, normalizeStyleConfig, withSelections } from './config.js'
 import { SECTION_NAME, buildStyleSection } from './text.js'
+import { createCheckStats, findHits, recordHits, textOfStream } from './check.js'
 import { guard, readJsonBody, sendError, sendJson } from '../web.js'
 
 export const STYLE_PATH = '/assist-suite/style'
@@ -134,6 +135,25 @@ export function apply(ctx, rawConfig) {
     log('warn', 'style.no-system-prompt')
   }
 
+  // The quality check that replaces the removed gate: deterministic, text-only.
+  const stats = createCheckStats()
+  const onSessionEvent = (session, event) => {
+    if (config.enabled === false) return
+    if (event === null || typeof event !== 'object' || event.type !== 'assistant/message') return
+    const text = textOfStream(event.data?.stream)
+    if (text === '') return
+    stats.checked += 1
+    const hits = findHits(text, config.bannedWords)
+    if (hits.length === 0) return
+    recordHits(stats, hits)
+    log('warn', 'style.banned-words', { words: hits.slice(0, 5), turn: event.data?.turn ?? null })
+  }
+  if (typeof ctx.on === 'function') {
+    ctx.effect(() => ctx.on('session/event', onSessionEvent), 'assist-style:check')
+  } else {
+    log('warn', 'style.no-event-bus')
+  }
+
   let persisted = true
   const state = () => ({
     enabled: config.enabled,
@@ -142,6 +162,13 @@ export function apply(ctx, rawConfig) {
     enforce: config.enforce,
     persisted,
     section: { name: SECTION_NAME, order: section.order, chars: section.text.length, text: section.text },
+    check: {
+      enabled: config.enabled,
+      checked: stats.checked,
+      hits: stats.hits,
+      byWord: { ...stats.byWord },
+      recent: stats.recent.slice(-10),
+    },
     catalog: catalogView(),
   })
 

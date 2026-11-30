@@ -11,6 +11,7 @@ function fakeContext(serviceOverrides = {}) {
   const tools = new Map()
   const skills = []
   const events = []
+  const handlers = new Map()
   const routes = new Map()
   const sections = []
   const services = {
@@ -50,20 +51,24 @@ function fakeContext(serviceOverrides = {}) {
   const ctx = {
     ...services,
     get: (name) => services[name],
-    on(event) {
+    on(event, handler) {
       events.push(event)
+      if (typeof handler === 'function') {
+        if (!handlers.has(event)) handlers.set(event, [])
+        handlers.get(event).push(handler)
+      }
       return () => {}
     },
     effect: (fn) => fn(),
     logger: { info() {}, warn() {}, error() {} },
     fiber: { entry: { id: 'assist-core' } },
   }
-  return { ctx, tools, skills, events, routes, sections, services }
+  return { ctx, tools, skills, events, handlers, routes, sections, services }
 }
 
 test('the fused entry registers the memory tools, panel routes, input routes and restart routes', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
 
   const toolNames = [...harness.tools.keys()].sort()
   assert.equal(toolNames.length, 8, 'the memory module owns eight tools: ' + toolNames.join(', '))
@@ -91,12 +96,12 @@ test('the fused entry registers the memory tools, panel routes, input routes and
   assert.ok(styleSection.text.length <= 1600)
 
   assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality'])
-  assert.equal(harness.events.includes('llm/stream'), false, 'the quality gate stays off by default')
+  assert.equal(harness.events.includes('llm/stream'), false, 'no model-stream hook is registered')
 })
 
 test('the input-enhancement status route answers with the current version and key view', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
   const route = harness.routes.get('/pro-prompt/status')
   const request = { method: 'GET', headers: {} }
   const response = {
@@ -118,7 +123,7 @@ test('the input-enhancement status route answers with the current version and ke
 
 test('the restart status route answers desktop facts through the resource handler', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
   const route = harness.routes.get('/assist-suite/restart/status')
   const response = await route.resource(new Request('http://127.0.0.1:1/assist-suite/restart/status'))
   assert.equal(response.status, 200)
@@ -130,7 +135,7 @@ test('the restart status route answers desktop facts through the resource handle
 
 test('a credential seam that activates after the plugin still reaches the status route', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
 
   // Cordis activates service fibers asynchronously, so the seam can appear after
   // the plugin was applied; the key ring resolves it per call instead of capturing it.
@@ -158,12 +163,37 @@ test('a credential seam that activates after the plugin still reaches the status
   assert.equal(response.body.includes('sk-live-key-123456'), false, 'the status must not leak the key')
 })
 
-test('the quality gate hooks the model stream only when enabled', async () => {
+test('the style checker listens to committed messages and counts banned words', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: true } })
-  for (const event of ['llm/stream', 'session/event', 'session/disposed']) {
-    assert.ok(harness.events.includes(event), 'missing gate hook ' + event)
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
+  assert.ok(harness.events.includes('session/event'), 'the style check must subscribe to session events')
+  assert.equal(harness.events.includes('llm/stream'), false, 'no model-stream rewriting remains')
+
+  const handlers = harness.handlers.get('session/event') ?? []
+  assert.ok(handlers.length > 0)
+  const settle = text => ({
+    type: 'assistant/message',
+    data: { turn: 1, step: 1, stream: [{ type: 'text-delta', index: 0, text }] },
+  })
+  for (const handler of handlers) {
+    handler({}, settle('这套方案可以赋能团队，形成闭环。'))
+    handler({}, settle('先改配置，再跑一次测试。'))
+    handler({}, settle('示例：`赋能` 出现在代码里不算。'))
   }
+
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  await harness.routes.get('/assist-suite/style').handler({ method: 'GET', headers: {} }, response)
+  const payload = JSON.parse(response.body)
+  assert.equal(payload.data.check.checked, 3, 'three settled messages were inspected')
+  assert.equal(payload.data.check.hits, 1, 'only the prose with two banned words counts')
+  assert.equal(payload.data.check.byWord['赋能'], 1)
+  assert.equal(payload.data.check.byWord['闭环'], 1)
 })
 
 test('modules tolerate a profile without a web server, tools or skills service', () => {
@@ -173,7 +203,7 @@ test('modules tolerate a profile without a web server, tools or skills service',
 
 test('POST /assist-suite/restart hands the restart to the helper instead of killing the host', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
   const route = harness.routes.get('/assist-suite/restart')
   const response = {
     statusCode: 0,
@@ -206,7 +236,7 @@ test('POST /assist-suite/restart hands the restart to the helper instead of kill
 
 test('POST /assist-suite/restart explains a non-desktop host with 409', async () => {
   const harness = fakeContext()
-  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {}, crisp: { enabled: false } })
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
   const route = harness.routes.get('/assist-suite/restart')
   const response = {
     statusCode: 0,
