@@ -103,7 +103,7 @@ test('selections merge without dropping untouched scenarios', () => {
   assert.equal(rejected.warnings.length, 1)
 })
 
-test('the section text carries the identity, all four anchors and the banned words', () => {
+test('the section text carries the identity, all four briefs and the banned words', () => {
   const { config } = normalizeStyleConfig({})
   const section = buildStyleSection(config)
   assert.equal(section.name, SECTION_NAME)
@@ -112,7 +112,8 @@ test('the section text carries the identity, all four anchors and the banned wor
   assert.match(section.text, /DeepSeek-V4\.1-Flash/)
   for (const scenario of SCENARIOS) {
     assert.ok(section.text.includes(scenario.name), 'missing scenario ' + scenario.id)
-    assert.ok(section.text.includes(STYLE_BY_ID.get(scenario.defaultStyle).anchor), 'missing anchor ' + scenario.id)
+    const style = STYLE_BY_ID.get(scenario.defaultStyle)
+    assert.ok(section.text.includes(style.brief ?? style.anchor), 'missing brief ' + scenario.id)
   }
   assert.match(section.text, /禁用词/)
   assert.match(section.text, /不要.*说得|不写代码正在做什么|不总结/)
@@ -161,7 +162,7 @@ test('POST /assist-suite/style saves through the config editor and remounts the 
   assert.equal(edits.length, 1)
   assert.equal(edits[0].next.style.selections.docs, 'feynman')
   assert.equal(host.sections.length, 2, 'the section is remounted with the new text')
-  assert.ok(host.sections[1].text.includes('日常生活'), 'feynman anchor must reach the new section')
+  assert.ok(host.sections[1].text.includes('用生活比喻'), 'the feynman brief must reach the new section')
 })
 
 test('POST rejects an unknown style with 400 and keeps the old selection', async () => {
@@ -186,7 +187,7 @@ test('a profile without a system prompt still serves the picker', async () => {
 })
 
 test('the checker reads assistant text and ignores code spans', async () => {
-  const { findHits, stripCode, textOfStream, recordHits, createCheckStats } = await import('../src/style/check.js')
+  const { compileMatcher, stripCode, textOfStream, recordHits, createCheckStats } = await import('../src/style/check.js')
 
   const stream = [
     { type: 'text-delta', index: 0, text: '这套方案' },
@@ -199,9 +200,9 @@ test('the checker reads assistant text and ignores code spans', async () => {
 
   assert.equal(stripCode('看 `赋能` 这个词'), '看   这个词')
   assert.equal(stripCode('```js\nconst a = 1 // 赋能\n```\n正文'), ' \n正文')
-  assert.deepEqual(findHits('这套方案可以赋能团队，形成闭环。', ['赋能', '闭环', '抓手']), ['赋能', '闭环'])
-  assert.deepEqual(findHits('示例：`赋能` 出现在代码里', ['赋能']), [])
-  assert.deepEqual(findHits('clean prose', ['赋能']), [])
+  assert.deepEqual(compileMatcher(['赋能', '闭环', '抓手'])('这套方案可以赋能团队，形成闭环。'), ['赋能', '闭环'])
+  assert.deepEqual(compileMatcher(['赋能'])('示例：`赋能` 出现在代码里'), [])
+  assert.deepEqual(compileMatcher(['赋能'])('clean prose'), [])
 
   const stats = createCheckStats()
   for (let index = 0; index < 25; index += 1) recordHits(stats, ['赋能'], index)
@@ -209,4 +210,24 @@ test('the checker reads assistant text and ignores code spans', async () => {
   assert.equal(stats.byWord['赋能'], 25)
   assert.equal(stats.recent.length, 20)
   assert.equal(stats.recent.at(-1).at, 24)
+})
+
+test('the compiled matcher scans once and keeps config order', async () => {
+  const { compileMatcher } = await import('../src/style/check.js')
+  const words = ['赋能', '闭环', '抓手']
+  const match = compileMatcher(words)
+  const text = '闭环先做，再谈赋能。'
+  assert.deepEqual(match(text), ['赋能', '闭环'], 'result follows the configured order')
+  assert.deepEqual([...match(text)].sort(), [...words].filter(word => text.includes(word)).sort(), 'same words as a straight scan')
+  assert.deepEqual(match('`赋能` 在代码里'), [])
+  assert.deepEqual(compileMatcher([])('赋能'), [])
+})
+
+test('the style section stays inside its token budget', async () => {
+  const { normalizeStyleConfig } = await import('../src/style/config.js')
+  const { buildStyleSection } = await import('../src/style/text.js')
+  const section = buildStyleSection(normalizeStyleConfig({}).config)
+  assert.ok(section.chars <= 420, 'section grew past the budget: ' + section.chars)
+  assert.match(section.text, /按产物取风格/)
+  assert.match(section.text, /禁用词/)
 })

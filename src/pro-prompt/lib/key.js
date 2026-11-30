@@ -1,6 +1,11 @@
 // Resolve a configured API key from, in order: the key saved in the sidebar
 // (credential store), the profile config, an optional env file, the process
 // environment, and finally any ambient value the credential seam still sees.
+//
+// One probe per status: the credential store is read once (describe + resolve)
+// and its facts are handed to the key card, so a status request no longer asks
+// the provider once per client and once more for the view.
+//
 // The key never leaves the host process and is never logged.
 
 import fsPromises from 'node:fs/promises';
@@ -10,6 +15,14 @@ import path from 'node:path';
 import { SOURCE_LABELS } from './keyring.js';
 
 const MAX_KEY_CHARS = 512;
+const EMPTY_STORE = Object.freeze({
+  ref: '',
+  available: false,
+  canSave: false,
+  writable: false,
+  stored: false,
+  masked: '',
+});
 
 /** Parse one KEY=value line from a dotenv file, including quotes and `export`. */
 export function parseEnvValue(text, name) {
@@ -46,7 +59,7 @@ function parseJsonValue(text, name) {
   }
 }
 
-/** One read-only resolver over an optional env file and the process env. */
+/** One resolver over the credential store, an optional env file, and the env. */
 export class KeyResolver {
   /**
    * @param {object} options
@@ -54,14 +67,17 @@ export class KeyResolver {
    * @param {string} [options.home] - $DSH_HOME, used for relative paths
    * @param {object} [options.env] - environment seam
    * @param {object} [options.fs] - fs/promises seam
+   * @param {object} [options.keyring] - Keyring written by the sidebar
    */
   constructor(options) {
     this.config = options.config;
     this.home = options.home || path.join(os.homedir(), '.dsh');
     this.env = options.env || process.env;
     this.fs = options.fs || fsPromises;
+    this.inflightStatus = null;
+    this.inflightSeam = 'none';
     this.keyring = options.keyring !== null && typeof options.keyring === 'object'
-      && typeof options.keyring.readStored === 'function' ? options.keyring : null;
+      && typeof options.keyring.probe === 'function' ? options.keyring : null;
   }
 
   /** Absolute path of the configured .env file, without exposing it in status. */
@@ -75,20 +91,22 @@ export class KeyResolver {
   }
 
   /**
-   * Resolve the key and its source layer.
-   * Order: sidebar-saved key, profile config, env file, process env, ambient.
-   * @returns {Promise<{key: string, source: 'keyring'|'config'|'env-file'|'env'|'none'}>}
+   * Resolve the key, its source layer, and the store facts the key card shows.
+   * @returns {Promise<{key: string, source: 'keyring'|'config'|'env-file'|'env'|'none', store: object}>}
    */
-  async resolve() {
+  async resolveDetailed() {
+    const probe = this.keyring !== null ? await this.keyring.probe() : null;
+    const store = probe !== null && probe.facts !== null && typeof probe.facts === 'object'
+      ? probe.facts
+      : EMPTY_STORE;
     // A key saved in the sidebar is the most explicit statement the user made,
     // so it outranks the profile config; removing it restores the layers below.
-    if (this.keyring !== null) {
-      const stored = await this.keyring.readStored();
-      if (typeof stored === 'string' && stored !== '') return { key: stored.slice(0, MAX_KEY_CHARS), source: 'keyring' };
+    if (probe !== null && probe.stored && probe.key !== '') {
+      return { key: probe.key.slice(0, MAX_KEY_CHARS), source: 'keyring', store };
     }
 
     const configured = typeof this.config.apiKey === 'string' ? this.config.apiKey.trim() : '';
-    if (configured !== '') return { key: configured.slice(0, MAX_KEY_CHARS), source: 'config' };
+    if (configured !== '') return { key: configured.slice(0, MAX_KEY_CHARS), source: 'config', store };
 
     const file = this.envFile();
     if (file !== '') {
@@ -98,33 +116,60 @@ export class KeyResolver {
         const fromFile = fromDotenv !== ''
           ? fromDotenv
           : (text.trim().startsWith('{') ? parseJsonValue(text, this.config.apiKeyEnvName) : '');
-        if (fromFile !== '') return { key: fromFile, source: 'env-file' };
+        if (fromFile !== '') return { key: fromFile, source: 'env-file', store };
       } catch {
         // A missing or unreadable reference file falls through to the env.
       }
     }
 
-    const fromEnv = this.env !== null && typeof this.env === 'object' ? this.env[this.config.apiKeyEnvName] : undefined;
+    const fromEnv = this.env !== null && typeof this.env === 'object'
+      ? this.env[this.config.apiKeyEnvName]
+      : undefined;
     if (typeof fromEnv === 'string' && fromEnv.trim() !== '') {
-      return { key: fromEnv.trim().slice(0, MAX_KEY_CHARS), source: 'env' };
+      return { key: fromEnv.trim().slice(0, MAX_KEY_CHARS), source: 'env', store };
     }
 
     // Last layer: project / user `.env` files that the credential provider sees
-    // but this process environment does not carry.
-    if (this.keyring !== null) {
-      const ambient = await this.keyring.readAmbient();
-      if (typeof ambient === 'string' && ambient !== '') return { key: ambient.slice(0, MAX_KEY_CHARS), source: 'env' };
+    // but this process environment does not carry. The probe already read them.
+    if (probe !== null && probe.ambient && probe.key !== '') {
+      return { key: probe.key.slice(0, MAX_KEY_CHARS), source: 'env', store };
     }
-    return { key: '', source: 'none' };
+    return { key: '', source: 'none', store };
   }
 
-  /** Status for the UI; never includes the key or the full path. */
+  /** The narrow view most callers want. */
+  async resolve() {
+    const detailed = await this.resolveDetailed();
+    return { key: detailed.key, source: detailed.source };
+  }
+
+  /**
+   * Status for the UI. The ASR and chat clients ask in the same tick, so their
+   * two calls share one in-flight probe. Nothing is cached once it settles: a
+   * credential seam that activates later is picked up by the next call.
+   */
   async status() {
-    const resolved = await this.resolve();
+    const keyring = this.keyring;
+    const seam = keyring !== null && keyring.seamToken !== undefined ? keyring.seamToken : 'none';
+    if (this.inflightStatus === null || this.inflightSeam !== seam) {
+      const pending = this.resolveDetailed();
+      this.inflightStatus = pending;
+      this.inflightSeam = seam;
+      const clear = () => { if (this.inflightStatus === pending) this.inflightStatus = null; };
+      pending.then(clear, clear);
+    }
+    const detailed = await this.inflightStatus;
     return {
-      configured: resolved.key !== '',
-      source: resolved.source,
-      sourceLabel: SOURCE_LABELS[resolved.source] || SOURCE_LABELS.none,
+      configured: detailed.key !== '',
+      source: detailed.source,
+      sourceLabel: SOURCE_LABELS[detailed.source] || SOURCE_LABELS.none,
+      store: detailed.store,
     };
+  }
+
+  /** Drop the memo after a save or a clear. */
+  invalidate() {
+    this.inflightStatus = null;
+    this.inflightSeam = 'none';
   }
 }

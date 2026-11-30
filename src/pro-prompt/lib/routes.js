@@ -168,12 +168,18 @@ function buildStatus(voiceStatus, context) {
 async function buildKeyView(voiceStatus, context) {
   const status = voiceStatus !== null && typeof voiceStatus === 'object' ? voiceStatus : {};
   let store = { ref: '', available: false, canSave: false, writable: false, stored: false, masked: '' };
-  const keyring = context.keyring;
-  if (keyring !== null && typeof keyring === 'object' && typeof keyring.describe === 'function') {
-    try {
-      store = { ...store, ...(await keyring.describe()) };
-    } catch {
-      // A store that cannot describe itself degrades to the read-only view.
+  // The status call already probed the store; only a status without facts falls
+  // back to a second describe.
+  if (status.store !== null && typeof status.store === 'object') {
+    store = { ...store, ...status.store };
+  } else {
+    const keyring = context.keyring;
+    if (keyring !== null && typeof keyring === 'object' && typeof keyring.describe === 'function') {
+      try {
+        store = { ...store, ...(await keyring.describe()) };
+      } catch {
+        // A store that cannot describe itself degrades to the read-only view.
+      }
     }
   }
   return {
@@ -280,6 +286,7 @@ export function registerRoutes(ctx, options) {
     getDefaultMode: options.getDefaultMode,
     getDefaultPersisted: options.getDefaultPersisted,
     setDefaultMode: options.setDefaultMode,
+    invalidateKeyStatus: typeof options.invalidateKeyStatus === 'function' ? options.invalidateKeyStatus : () => {},
     version: options.version,
   };
 
@@ -340,6 +347,7 @@ export function registerRoutes(ctx, options) {
         }
         if (method === 'DELETE') {
           const result = await keyring.clear();
+          context.invalidateKeyStatus();
           const view = await buildKeyView(await voice.status(), context);
           return {
             ...view,
@@ -375,6 +383,7 @@ export function registerRoutes(ctx, options) {
           warnings.push(saved.warning);
         }
 
+        context.invalidateKeyStatus();
         const view = await buildKeyView(await voice.status(), context);
         return {
           ...view,

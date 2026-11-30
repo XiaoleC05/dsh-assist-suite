@@ -51,23 +51,6 @@ export function stripCode(text) {
     .replace(/`[^`\n]*`/g, ' ')
 }
 
-/**
- * Find banned words in one piece of prose.
- * @param {string} text
- * @param {readonly string[]} words
- * @returns {string[]} the words that hit, in config order
- */
-export function findHits(text, words) {
-  const prose = stripCode(text)
-  if (prose === '') return []
-  const hits = []
-  for (const word of words) {
-    if (typeof word !== 'string' || word === '') continue
-    if (prose.includes(word)) hits.push(word)
-  }
-  return hits
-}
-
 export function createCheckStats() {
   return { checked: 0, hits: 0, byWord: {}, recent: [] }
 }
@@ -79,4 +62,30 @@ export function recordHits(stats, words, at = Date.now()) {
   stats.recent.push({ at, words: words.slice(0, 5) })
   if (stats.recent.length > MAX_RECENT) stats.recent.splice(0, stats.recent.length - MAX_RECENT)
   return stats
+}
+/** Escape one literal word for use inside a RegExp. */
+export function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Precompile the banned-word list into one matcher.
+ *
+ * Scanning prose for ten words is ten passes with `includes`; one alternation
+ * with the `g` flag is a single pass. The matcher keeps the configured order in
+ * its result so logs and UI stay stable.
+ * @param {readonly string[]} words
+ * @returns {(text: string) => string[]}
+ */
+export function compileMatcher(words) {
+  const list = Array.isArray(words) ? words.filter(word => typeof word === 'string' && word !== '') : []
+  if (list.length === 0) return () => []
+  const pattern = new RegExp(list.map(escapeRegExp).join('|'), 'g')
+  return function match(text) {
+    const prose = stripCode(text)
+    if (prose === '') return []
+    const seen = new Set()
+    for (const hit of prose.matchAll(pattern)) seen.add(hit[0])
+    return list.filter(word => seen.has(word))
+  }
 }

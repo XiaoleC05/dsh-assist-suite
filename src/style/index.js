@@ -9,51 +9,13 @@
 import { SCENARIOS, stylesByGroup } from './catalog.js'
 import { DEFAULTS, normalizeStyleConfig, withSelections } from './config.js'
 import { SECTION_NAME, buildStyleSection } from './text.js'
-import { createCheckStats, findHits, recordHits, textOfStream } from './check.js'
+import { compileMatcher, createCheckStats, recordHits, textOfStream } from './check.js'
+import { createModuleLogger, safeGet } from '../kit.js'
 import { guard, readJsonBody, sendError, sendJson } from '../web.js'
 
 export const STYLE_PATH = '/assist-suite/style'
 
 const MAX_BODY_BYTES = 16 * 1024
-
-function safeGet(ctx, service) {
-  try {
-    const value = ctx?.get?.(service)
-    if (value !== undefined) return value
-  } catch {
-    // Optional service: absent in headless profiles.
-  }
-  try {
-    return ctx?.[service]
-  } catch {
-    return undefined
-  }
-}
-
-function createLogger(ctx) {
-  return (level, event, detail) => {
-    let line = '[assist-style] ' + event
-    if (detail !== undefined) {
-      try {
-        line += ' ' + JSON.stringify(detail)
-      } catch {
-        line += ' [unserializable detail]'
-      }
-    }
-    try {
-      const logger = ctx?.logger
-      if (logger && typeof logger[level] === 'function') {
-        logger[level](line)
-        return
-      }
-    } catch {
-      // Fall through to the console.
-    }
-    if (level === 'error') console.error(line)
-    else if (level === 'warn') console.warn(line)
-    else console.info(line)
-  }
-}
 
 /** Persist the selection into the profile's existing config, when possible. */
 async function persistSelections(ctx, selections, log) {
@@ -111,7 +73,7 @@ function catalogView() {
  * @returns {{getState: Function}|undefined}
  */
 export function apply(ctx, rawConfig) {
-  const log = createLogger(ctx)
+  const log = createModuleLogger(ctx, 'assist-style')
   const normalized = normalizeStyleConfig(rawConfig ?? {})
   for (const warning of normalized.warnings) log('warn', 'style.config-warning', { warning })
   let config = normalized.config
@@ -137,13 +99,14 @@ export function apply(ctx, rawConfig) {
 
   // The quality check that replaces the removed gate: deterministic, text-only.
   const stats = createCheckStats()
+  let matcher = compileMatcher(config.bannedWords)
   const onSessionEvent = (session, event) => {
     if (config.enabled === false) return
     if (event === null || typeof event !== 'object' || event.type !== 'assistant/message') return
     const text = textOfStream(event.data?.stream)
     if (text === '') return
     stats.checked += 1
-    const hits = findHits(text, config.bannedWords)
+    const hits = matcher(text)
     if (hits.length === 0) return
     recordHits(stats, hits)
     log('warn', 'style.banned-words', { words: hits.slice(0, 5), turn: event.data?.turn ?? null })
@@ -221,6 +184,7 @@ export function apply(ctx, rawConfig) {
       return
     }
     config = applied.config
+    matcher = compileMatcher(config.bannedWords)
     remountSection()
     const saved = await persistSelections(ctx, config.selections, log)
     persisted = saved.persisted !== false

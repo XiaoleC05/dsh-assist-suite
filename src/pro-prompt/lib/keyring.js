@@ -104,6 +104,15 @@ export class Keyring {
   }
 
   /** Whether the credential seam can store and describe this reference. */
+  /**
+   * Identity of the seam this keyring reads. The resolver coalesces concurrent
+   * probes, and an identity change means the seam appeared or was replaced, so
+   * a probe started before it must not answer for it.
+   */
+  get seamToken() {
+    return this.credentials === null ? 'none' : this.credentials;
+  }
+
   get available() {
     return this.credentials !== null
       && typeof this.credentials.set === 'function'
@@ -155,40 +164,42 @@ export class Keyring {
   }
 
   /**
-   * The key the store holds when the sidebar supplied it. Used by the resolver
-   * so a saved key outranks the profile config while an exported variable still
-   * acts as a fallback.
-   * @returns {Promise<string>} the stored key, or ''
+   * One read of the store: the value, whether the sidebar saved it, and the
+   * display facts for the key card. One describe plus at most one resolve — the
+   * resolver calls this once per status instead of describe/resolve per client.
+   * @returns {Promise<{key: string, stored: boolean, ambient: boolean, facts: {ref: string, available: boolean, canSave: boolean, writable: boolean, stored: boolean, masked: string}}>}
    */
-  async readStored() {
+  async probe() {
+    const facts = { ref: this.ref, available: this.available, canSave: this.available || this.fallbackWritable(), writable: this.available || this.fallbackWritable(), stored: false, masked: '' };
     const credentials = this.credentials;
-    if (credentials === null || !this.available) return '';
+    if (credentials === null || !this.available) return { key: '', stored: false, ambient: false, facts };
     try {
       const info = await credentials.describe(this.ref);
-      if (info === null || typeof info !== 'object' || info.configured !== true) return '';
+      if (info === null || typeof info !== 'object' || info.configured !== true) return { key: '', stored: false, ambient: false, facts };
       const stored = info.source === 'file' || typeof info.masked === 'string';
-      if (!stored) return '';
       const resolved = await credentials.resolve(this.ref);
-      if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
-      return resolved.value.trim().slice(0, MAX_KEY_CHARS);
+      const key = resolved !== null && typeof resolved === 'object' && typeof resolved.value === 'string'
+        ? resolved.value.trim().slice(0, MAX_KEY_CHARS)
+        : '';
+      return {
+        key,
+        stored,
+        ambient: !stored,
+        facts: {
+          ref: this.ref,
+          available: true,
+          canSave: true,
+          writable: info.writable !== false,
+          stored,
+          masked: stored && typeof info.masked === 'string' ? info.masked : '',
+        },
+      };
     } catch (error) {
       this.log('warn', 'pro-prompt.keyring-read-failed', { message: safeMessage(error instanceof Error ? error.message : error) });
-      return '';
+      return { key: '', stored: false, ambient: false, facts };
     }
   }
 
-  /** Any value the credential seam resolves, including ambient layers. */
-  async readAmbient() {
-    const credentials = this.credentials;
-    if (credentials === null || !this.available) return '';
-    try {
-      const resolved = await credentials.resolve(this.ref);
-      if (resolved === null || typeof resolved !== 'object' || typeof resolved.value !== 'string') return '';
-      return resolved.value.trim().slice(0, MAX_KEY_CHARS);
-    } catch {
-      return '';
-    }
-  }
 
   /**
    * Persist one key. The credential seam wins; the config editor is the

@@ -20,6 +20,7 @@ import { DEFAULTS, resolveConfig } from './lib/config.js';
 import { SiliconFlowAsrClient } from './lib/asr.js';
 import { SiliconFlowChatClient } from './lib/chat.js';
 import { KeyResolver } from './lib/key.js';
+import { createModuleLogger, safeGet } from '../kit.js';
 import { Keyring } from './lib/keyring.js';
 import { probeKey } from './lib/keycheck.js';
 import { Optimizer } from './lib/optimize.js';
@@ -51,55 +52,6 @@ export function resolveDshHome(env = process.env, homedir = () => os.homedir()) 
   }
 }
 
-/** Defensive service lookup: activation must not depend on a missing optional service. */
-function safeGet(ctx, service) {
-  try {
-    if (ctx !== null && typeof ctx === 'object' && typeof ctx.get === 'function') {
-      const value = ctx.get(service);
-      if (value !== undefined) return value;
-    }
-  } catch {
-    // Optional services may be absent or not yet provided.
-  }
-  try {
-    return ctx?.[service];
-  } catch {
-    return undefined;
-  }
-}
-
-/** Minimal logger that never throws and keeps one stable prefix. */
-function createLogger(ctx) {
-  const write = (level, event, detail) => {
-    let line = '[pro-prompt] ' + event;
-    if (detail !== undefined) {
-      try {
-        line += ' ' + JSON.stringify(detail);
-      } catch {
-        line += ' [unserializable detail]';
-      }
-    }
-    try {
-      const logger = ctx !== null && typeof ctx === 'object' ? ctx.logger : undefined;
-      if (logger !== null && logger !== undefined && typeof logger[level] === 'function') {
-        logger[level](line);
-        return;
-      }
-    } catch {
-      // Fall through to the console.
-    }
-    if (level === 'error') console.error(line);
-    else if (level === 'warn') console.warn(line);
-    else console.info(line);
-  };
-  return (level, event, detail) => write(level, event, detail);
-}
-
-/**
- * Write one proPrompt field into the profile's existing configuration through
- * the config editor. The editor owns the write and validates it; when it is not
- * available the caller decides how to report that.
- */
 async function persistProPromptField(ctx, patch, log) {
   let editor;
   let entry;
@@ -201,7 +153,7 @@ function createConfigKeyPort(ctx, runtimeConfig, log) {
 export function apply(ctx, rawConfig) {
   if (ctx === null || typeof ctx !== 'object') return undefined;
   const { config, warnings } = resolveConfig(rawConfig);
-  const log = createLogger(ctx);
+  const log = createModuleLogger(ctx, 'pro-prompt');
   for (const warning of warnings) log('warn', 'pro-prompt.config-warning', { warning });
   if (!config.enabled) {
     log('info', 'pro-prompt.disabled');
@@ -243,6 +195,7 @@ export function apply(ctx, rawConfig) {
     keyring,
     verifyKey: key => probeKey({ apiKey: key, apiBase: runtimeConfig.apiBase }),
     getDefaultMode: () => runtimeConfig.defaultMode,
+    invalidateKeyStatus: () => keyResolver.invalidate(),
     getDefaultPersisted: () => defaultPersisted,
     setDefaultMode,
     version: VERSION,

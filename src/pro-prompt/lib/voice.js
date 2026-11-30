@@ -120,6 +120,7 @@ export class VoiceService {
       asrSource: asrStatus.source,
       asrSourceLabel: asrStatus.sourceLabel,
       asrProvider: 'SiliconFlow',
+      store: chatStatus.store,
       asrModel: this.config.asrModel,
       polishModel: this.config.polishModel,
       language: this.config.language,

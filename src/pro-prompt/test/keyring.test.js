@@ -79,7 +79,7 @@ test('without a credential service the key ring keeps the config fallback writab
   assert.equal(view.available, false);
   assert.equal(view.canSave, true);
   assert.equal(view.stored, false);
-  assert.equal(await keyring.readStored(), '');
+  assert.equal((await keyring.probe()).stored, false);
   assert.deepEqual(await keyring.save('sk-fallback-123456'), { sink: 'config', warning: undefined });
   assert.deepEqual(saved, ['sk-fallback-123456']);
 });
@@ -100,12 +100,12 @@ test('the credential service stores the key, reports it masked, and clears it', 
   const after = await keyring.describe();
   assert.equal(after.stored, true);
   assert.equal(after.masked, 'sk-abc…wxyz');
-  assert.equal(await keyring.readStored(), 'sk-stored-123456');
+  assert.equal(await (async () => { const probed = await keyring.probe(); return probed.stored ? probed.key : '' })(), 'sk-stored-123456');
 
   const cleared = await keyring.clear();
   assert.deepEqual(cleared, { cleared: ['credentials'] });
   assert.deepEqual(credentials.unsetCalls, ['SILICONFLOW_API_KEY']);
-  assert.equal(await keyring.readStored(), '');
+  assert.equal((await keyring.probe()).stored, false);
 });
 
 test('an environment-sourced credential is ambient, not sidebar-stored', async () => {
@@ -114,8 +114,8 @@ test('an environment-sourced credential is ambient, not sidebar-stored', async (
   const view = await keyring.describe();
   assert.equal(view.stored, false);
   assert.equal(view.masked, '');
-  assert.equal(await keyring.readStored(), '');
-  assert.equal(await keyring.readAmbient(), 'sk-from-env-123456');
+  assert.equal((await keyring.probe()).stored, false);
+  assert.equal(await (async () => { const probed = await keyring.probe(); return probed.ambient ? probed.key : '' })(), 'sk-from-env-123456');
 });
 
 test('a key ring with no write path refuses the save with a stable code', async () => {
@@ -136,12 +136,12 @@ test('a credential service that activates late is picked up on the next call', a
   const keyring = new Keyring({ credentials: () => current });
   const before = await keyring.describe();
   assert.equal(before.available, false);
-  assert.equal(await keyring.readStored(), '');
+  assert.equal((await keyring.probe()).stored, false);
 
   // Cordis activates service fibers asynchronously: the seam appears after apply.
   current = fakeCredentials({ value: 'sk-late-123456', source: 'file' });
   const after = await keyring.describe();
   assert.equal(after.available, true);
   assert.equal(after.stored, true);
-  assert.equal(await keyring.readStored(), 'sk-late-123456');
+  assert.equal(await (async () => { const probed = await keyring.probe(); return probed.stored ? probed.key : '' })(), 'sk-late-123456');
 });
