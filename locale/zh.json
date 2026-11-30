@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "对话助手",
-    "description": "对话助手：一个入口汇总长期记忆（Confluence）、输入增强（pro-prompt）与质量门禁（Crisp，默认关闭），并集成三者各自的页面。",
+    "description": "对话助手：一个入口汇总长期记忆（Confluence）、输入增强（pro-prompt）与表达风格预设（15 种风格 × 4 个场景，含禁用词检查）。",
     "detail": "docs/DETAIL.md"
   }
 }
+

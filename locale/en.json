@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Assistant suite",
-    "description": "One installation entry for long-term memory and the workspace bus (Confluence), input enhancement (pro-prompt), and the answer quality gate (Crisp, off by default).",
+    "description": "One installation entry for long-term memory and the workspace bus (Confluence), input enhancement (pro-prompt), and expression style presets (15 styles across four artifacts, with a banned-word check).",
     "detail": "docs/DETAIL.md"
   }
 }
+

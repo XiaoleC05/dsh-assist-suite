@@ -25,7 +25,6 @@ export const DEFAULT_CAPABILITY_CATALOG = `- Skill \`dsh-doc\`：DSH、Cordis、
 - Skill \`diagnose-windows-sandbox-acl\`：Windows 沙箱 ACL 诊断
 - Plugin \`dsh-confluence\`：Confluence 页面、空间、搜索
 - Plugin \`dsh-code-pipeline\`：代码流水线、任务编排
-- Plugin \`crisp-quality-gate\`：输出质量门禁
 - Plugin \`github-issue-first-workflow\`：GitHub Issue 先行的修复流程
 - Plugin \`pro-prompt\`：当前输入增强插件
 - MCP：当前 profile 没有独立 MCP；若当前会话工具列表出现 MCP，只使用真实名称
