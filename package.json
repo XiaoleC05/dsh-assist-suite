@@ -1,8 +1,31 @@
 {
   "name": "dsh-assist-suite",
   "version": "0.4.0",
-  "private": true,
+  "author": "XiaoleC05",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XiaoleC05/dsh-assist-suite.git"
+  },
+  "homepage": "https://github.com/XiaoleC05/dsh-assist-suite#readme",
+  "bugs": {
+    "url": "https://github.com/XiaoleC05/dsh-assist-suite/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "assistant",
+    "memory",
+    "style-presets"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "对话助手：单一插件（一个安装项、一份清单、一个浏览器模块）融合长期记忆（Confluence）、输入增强（pro-prompt）与风格预设（15 种风格 × 4 个场景）。",
   "icon": "icon.svg",
   "main": "./index.js",
@@ -20,8 +43,8 @@
     "client.js",
     "cordis.patch.yml",
     "src",
+    "!src/**/test",
     "locale/*.json",
-    "docs",
     "scripts",
     "icon.svg",
     "README.md",
@@ -52,6 +75,8 @@
     }
   }
 }
+
+
 
 
 
