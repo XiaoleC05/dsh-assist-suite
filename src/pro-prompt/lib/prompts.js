@@ -169,7 +169,7 @@ export const OPTIMIZE_PROMPTS = Object.freeze({
 选择规则：
 - 只选 1–3 个真正相关的能力，并说明“用哪个能力做什么”。
 - 能力名称必须来自目录或当前会话真实工具列表；目录外只写“使用当前会话可用工具”，不要编造 MCP/插件/技能名称。
-- 需要 DSH/Cordis/插件 API 时优先 dsh-doc；需要 Office 文档时优先 office-*；需要 Confluence/流水线/质量门禁时选对应插件。
+- 需要 DSH/Cordis/插件 API 时优先 dsh-doc；需要 Office 文档时优先 office-*；需要长期记忆或表达风格时选 dsh-assist-suite 的对应能力。
 - 任务不需要能力时，不要为了凑结构而列能力。
 
 【第三步：构建完整提示词】

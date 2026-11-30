@@ -29,7 +29,7 @@
 //   - file hints are workspace-relative only (drive letters, UNC roots and `..`
 //     segments are removed) and errors carry no filesystem paths;
 //   - the optional `connection.requestRejection(req)` fence is applied first when
-//     the service exists (Crisp `lib/status.js:290-305` precedent);
+//     the service exists (the route registry only appears with a web profile);
 //   - a present foreign `Origin` or a cross-site `Sec-Fetch-Site` is rejected.
 
 /** Route prefix owned by this module (exact routes, one per page area). */
@@ -145,7 +145,7 @@ function once(fn) {
   }
 }
 
-/** Read the optional web-server service defensively (Crisp `getWebServer` shape). */
+/** Read the optional web-server service defensively (property or get()). */
 function getService(ctx, name) {
   try {
     if (typeof ctx?.get === 'function') {

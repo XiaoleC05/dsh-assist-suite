@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const STRINGS = {
       zh: {
         panelName: '对话助手',
-        subtitle: '长期记忆 · 输入增强 · 质量门禁，一个入口管齐',
+        subtitle: '长期记忆 · 输入增强 · 风格预设，一个入口管齐',
         overviewTab: '概览',
         memoryTitle: '长期记忆（Confluence）',
         memoryBody: [
@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         panelName: 'Assistant',
-        subtitle: 'Long-term memory, input enhancement and a quality gate in one entry',
+        subtitle: 'Long-term memory, input enhancement and style presets in one entry',
         overviewTab: 'Overview',
         memoryTitle: 'Long-term memory (Confluence)',
         memoryBody: [

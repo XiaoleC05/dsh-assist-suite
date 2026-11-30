@@ -1,6 +1,6 @@
 {
   "name": "dsh-assist-suite",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "对话助手：单一插件（一个安装项、一份清单、一个浏览器模块）融合长期记忆（Confluence）、输入增强（pro-prompt）与风格预设（15 种风格 × 4 个场景）。",
@@ -52,6 +52,7 @@
     }
   }
 }
+
 
 
 
