@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
         preview: '查看注入的系统提示',
         previewEmpty: '风格已关闭，不会注入任何提示。',
         words: '禁用词',
+        checkLine: '检查：已看 {checked} 条回复，命中 {hits} 次',
+        checkOff: '检查已关闭',
         persistedNo: '配置未能写入，本次运行有效',
         reset: '恢复默认',
       },
@@ -53,6 +55,8 @@ window.__ModuleLoader__.load({
         preview: 'Preview the injected system section',
         previewEmpty: 'Styles are off; nothing is injected.',
         words: 'Banned words',
+        checkLine: 'Checked {checked} replies, {hits} with banned words',
+        checkOff: 'Check is off',
         persistedNo: 'Not written to config; active for this run only',
         reset: 'Reset to defaults',
       },
@@ -196,6 +200,10 @@ window.__ModuleLoader__.load({
           }, phase === 'saving' ? t('saving') : t('save')),
           h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, note || (changed ? '' : t('unchanged')))),
         h('p', { style: { margin: '10px 0 0', fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } }, t('words') + '：' + words),
+        h('p', { style: { margin: '4px 0 0', fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
+          data.check.enabled === false
+            ? t('checkOff')
+            : t('checkLine').replace('{checked}', String(data.check.checked)).replace('{hits}', String(data.check.hits))),
         h('details', { style: { marginTop: 12 } },
           h('summary', { style: { cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('preview')),
           h('pre', {
