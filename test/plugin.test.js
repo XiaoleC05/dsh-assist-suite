@@ -12,6 +12,7 @@ function fakeContext(serviceOverrides = {}) {
   const skills = []
   const events = []
   const routes = new Map()
+  const sections = []
   const services = {
     tools: {
       register(definition) {
@@ -34,6 +35,15 @@ function fakeContext(serviceOverrides = {}) {
       },
     },
     connection: { requestRejection: () => undefined },
+    systemPrompt: {
+      section(definition) {
+        sections.push(definition)
+        return () => {}
+      },
+      context() {
+        return () => {}
+      },
+    },
     ...serviceOverrides,
   }
   // A real Cordis context exposes services both as properties and through get().
@@ -48,7 +58,7 @@ function fakeContext(serviceOverrides = {}) {
     logger: { info() {}, warn() {}, error() {} },
     fiber: { entry: { id: 'assist-core' } },
   }
-  return { ctx, tools, skills, events, routes, services }
+  return { ctx, tools, skills, events, routes, sections, services }
 }
 
 test('the fused entry registers the memory tools, panel routes, input routes and restart routes', async () => {
@@ -70,9 +80,15 @@ test('the fused entry registers the memory tools, panel routes, input routes and
     '/pro-prompt/key',
     '/assist-suite/restart/status',
     '/assist-suite/restart',
+    '/assist-suite/style',
   ]) {
     assert.ok(harness.routes.has(path), 'missing route ' + path)
   }
+
+  const styleSection = harness.sections.find(section => section.name === 'assist-style')
+  assert.ok(styleSection !== undefined, 'the style section must be mounted')
+  assert.match(styleSection.text, /DeepSeek Harness/)
+  assert.ok(styleSection.text.length <= 1600)
 
   assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality'])
   assert.equal(harness.events.includes('llm/stream'), false, 'the quality gate stays off by default')

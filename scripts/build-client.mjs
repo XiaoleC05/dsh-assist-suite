@@ -29,6 +29,7 @@ const packageName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const SOURCES = [
   'src/confluence/client.js',
   'src/pro-prompt/client.js',
+  'src/client/style-tab.js',
   'src/client/restart-row.js',
   'src/client/hub-assist.js',
 ]

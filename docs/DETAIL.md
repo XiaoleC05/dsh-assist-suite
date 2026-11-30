@@ -18,6 +18,7 @@
 
 - 8 个 Confluence 工具（board / context / send / inbox / profile / memory / style / recall）与只读面板，全部在 `src/confluence/`。
 - 输入框左侧语音与优化按钮。
+- 「风格」页：15 种风格分 5 类，给聊天回复 / 代码注释 / 文档 / 网页文案各选一种；保存后写入 profile 的 `style.selections`，宿主立即换掉系统提示段。
 - Crisp 质量门禁（默认不加载）。
 
 ## 维护

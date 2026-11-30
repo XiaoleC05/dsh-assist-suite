@@ -14,9 +14,11 @@
  */
 import z from '@deepseek-ai/schemastery'
 import { isDesktopHost, relaunchDesktop } from './src/restart.js'
+import { JSON_HEADERS, guard } from './src/web.js'
 import * as confluence from './src/confluence/index.js'
 import * as proPrompt from './src/pro-prompt/index.js'
 import * as crisp from './src/crisp/index.js'
+import * as style from './src/style/index.js'
 
 export const name = 'assist-suite'
 
@@ -28,6 +30,7 @@ export const Config = z.object({
   confluence: z.any(),
   proPrompt: z.any(),
   crisp: z.any(),
+  style: z.any(),
 })
 
 const RESTART_STATUS_PATH = '/assist-suite/restart/status'
@@ -76,34 +79,8 @@ const OUTPUT_QUALITY_SKILL = `# 输出优化与统一规范
 
 按需只应用与当前回答相关的规则，不要为了“规范”而堆砌模板或把短回答写长。`
 
-const JSON_HEADERS = Object.freeze({
-  'content-type': 'application/json; charset=utf-8',
-  'cache-control': 'no-store',
-  'x-content-type-options': 'nosniff',
-})
-
-/** Same trust decision the host applies to its own `/api` routes. */
-function guard(ctx, requestLike) {
-  let connection
-  try {
-    connection = ctx.get('connection')
-  } catch {
-    return { status: 503, code: 'guard-unavailable' }
-  }
-  if (!connection || typeof connection.requestRejection !== 'function') {
-    return { status: 503, code: 'guard-unavailable' }
-  }
-  try {
-    const status = connection.requestRejection({ headers: requestLike?.headers ?? {} })
-    if (status === undefined) return undefined
-    if (status === 401) return { status: 401, code: 'unauthorized' }
-    if (status === 403) return { status: 403, code: 'forbidden' }
-    return { status: 503, code: 'guard-unavailable' }
-  } catch {
-    return { status: 503, code: 'guard-unavailable' }
-  }
-}
-
+// Route helpers shared with the other plugin modules (src/web.js): the same
+// trust fence and no-store JSON envelope as the host's own `/api` routes.
 // Restarting is delegated to a detached helper (src/restart.js): a plugin host is
 // a desktop child process, so killing the app here would take the host down
 // before any relauncher could run.
@@ -124,6 +101,9 @@ export function apply(ctx, config) {
   if (crispConfig !== null && typeof crispConfig === 'object' && crispConfig.enabled === true) {
     crisp.apply(ctx, crispConfig)
   }
+
+  const styleConfig = config?.style
+  style.apply(ctx, styleConfig !== null && typeof styleConfig === 'object' ? styleConfig : {})
 
   // Quality gate as a runtime skill: no external executable, no extra credentials.
   // Agents load it through the skill tool when they need output polish or a final check.

@@ -18,3 +18,10 @@
         proPrompt: {}
         crisp:
           enabled: false
+        # 风格预设：页面「对话助手 → 风格」改，保存后写回这里。
+        style:
+          selections:
+            reply: im-peer
+            code: senior-engineer
+            docs: manual
+            webCopy: plain-product

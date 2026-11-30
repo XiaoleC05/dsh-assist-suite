@@ -18,7 +18,8 @@
 | `src/confluence/` | 长期记忆模块（`lib/` 宿主实现、`client.js` 面板、8 个工具 + 7 条只读路由） |
 | `src/pro-prompt/` | 输入增强模块（`lib/` 宿主实现、`client.js` 输入框按钮、密钥路由） |
 | `src/crisp/` | 质量门禁模块（默认不加载，`config.crisp.enabled` 打开才生效） |
-| `src/client/` | bundle 自有界面：入口页 `hub-assist.js`、设置页重启行 `restart-row.js` |
+| `src/style/` | 风格预设模块：15 种风格目录、4 个场景槽位、系统提示段与选择路由 |
+| `src/client/` | bundle 自有界面：入口页 `hub-assist.js`、风格页 `style-tab.js`、设置页重启行 `restart-row.js` |
 | `client.js` | 合并后的浏览器模块，由 `scripts/build-client.mjs` 生成 |
 | `cordis.patch.yml` | 唯一 loader 行 `assist-core` 与融合配置 |
 | `locale/` | bundle 级语言资源 |
@@ -31,6 +32,12 @@ confluence: {}     # 缺省用模块默认值
 proPrompt: {}      # 缺省用模块默认值
 crisp:
   enabled: false   # 设为 true 才加载质量门禁
+style:
+  selections:      # 四类产物各选一种风格；页面上改，写回这里
+    reply: im-peer
+    code: senior-engineer
+    docs: manual
+    webCopy: plain-product
 ```
 
 ## 维护
