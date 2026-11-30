@@ -3676,8 +3676,13 @@ window.__ModuleLoader__.load({
           '输入框左侧两个按钮：语音输入（转写）与提示词优化（润色 / 结构化）。',
           '「输入增强」页可直接填写 SiliconFlow 密钥：保存到 DSH 凭据存储、立即生效，默认优化模式也在那里选择。',
         ],
-        crispTitle: '输出质量技能',
-        crispBody: [
+        styleTitle: '表达风格（风格页）',
+        styleBody: [
+          '15 种风格分 5 类，给聊天回复 / 代码注释 / 文档 / 网页文案各选一种，保存后下一次回复生效。',
+          '回复落地时会统计禁用词命中，只计数不改写。',
+        ],
+        qualityTitle: '输出质量技能',
+        qualityBody: [
           '技能名 output-quality：交付回答前做输出优化与统一规范（结论先行、结构一致、术语统一、格式规范、未验证项标注）。',
           '随插件自动加载，不依赖外部可执行文件或额外凭据。',
         ],
@@ -3698,8 +3703,13 @@ window.__ModuleLoader__.load({
           'Two buttons left of the composer: voice input (transcription) and prompt optimization (polish / structure).',
           'The Input enhancement tab takes the SiliconFlow key directly (stored in the DSH credential store, effective at once) and holds the default mode.',
         ],
-        crispTitle: 'Output quality skill',
-        crispBody: [
+        styleTitle: 'Expression style (Style tab)',
+        styleBody: [
+          'Fifteen styles in five groups; pick one per artifact (reply, comments, docs, web copy). Saving applies it from the next reply.',
+          'Banned words in finished replies are counted, never rewritten.',
+        ],
+        qualityTitle: 'Output quality skill',
+        qualityBody: [
           'Skill "output-quality": polishes and standardizes answers before delivery (conclusion first, consistent structure and terms, clean formatting, unverified claims marked).',
           'Loaded with the plugin; it needs no external executable or extra credentials.',
         ],
@@ -3729,7 +3739,8 @@ window.__ModuleLoader__.load({
       return h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12, paddingTop: 4 } },
         h(Card, { title: t('memoryTitle'), items: t('memoryBody') }),
         h(Card, { title: t('promptTitle'), items: t('promptBody') }),
-        h(Card, { title: t('crispTitle'), items: t('crispBody') }))
+        h(Card, { title: t('styleTitle'), items: t('styleBody') }),
+        h(Card, { title: t('qualityTitle'), items: t('qualityBody') }))
     }
 
     function PanelIcon({ size = 16 }) {
