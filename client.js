@@ -1580,7 +1580,18 @@ window.__ModuleLoader__.load({
       noMic: '没有找到可用的麦克风',
       micBusy: '麦克风被其他程序占用',
       modeDefaultBadge: '默认',
-      sectionKey: '连接与密钥',
+      accountSite: '硅基流动官网',
+      accountConsole: '控制台',
+      accountDocs: 'API 文档',
+      accountChecking: '余额读取中…',
+      accountFailed: '余额读取失败，点右侧刷新',
+      accountRetired: '余额接口已下线，余额在控制台查看',
+      accountUnauthorized: '密钥无效，无法查询余额',
+      accountNoKey: '填入密钥后可查询余额',
+      accountTotal: '总余额 {amount}',
+      accountCharge: '充值 {amount}',
+      accountGift: '赠送 {amount}',
+      accountRefresh: '刷新余额',      sectionKey: '连接与密钥',
       sectionKeyDesc: '一个 SiliconFlow 密钥同时用于语音识别与提示词优化，保存后立即生效。',
       keyBadgeOn: '已配置',
       keyBadgeOff: '未配置',
@@ -1940,7 +1951,11 @@ window.__ModuleLoader__.load({
         });
       }
 
-      async function processVoice(audioBase64, mode, language, signal) {
+      async function account() {
+      return await request('/account', { method: 'GET' });
+    }
+
+    async function processVoice(audioBase64, mode, language, signal) {
         return await request('/voice/process', {
           method: 'POST',
           timeoutMs: 200000,
@@ -1983,6 +1998,7 @@ window.__ModuleLoader__.load({
         setDefaultMode,
         optimize,
         processVoice,
+      account,
         saveKey,
         clearKey,
         getMode,
@@ -2263,6 +2279,62 @@ window.__ModuleLoader__.load({
     // composer hooks
     // ------------------------------------------------------------------
 
+    /** Provider links plus the balance probe result for the key card. */
+    function AccountRow({ studio, t }) {
+      const [state, setState] = React.useState({ phase: 'loading', data: null });
+      const load = React.useCallback(async function () {
+        setState({ phase: 'loading', data: null });
+        try {
+          const data = await studio.account();
+          setState({ phase: 'ready', data });
+        } catch {
+          setState({ phase: 'failed', data: null });
+        }
+      }, [studio]);
+      React.useEffect(function () { load() }, [load]);
+
+      const data = state.data;
+      const links = [['site', t('accountSite')], ['console', t('accountConsole')], ['docs', t('accountDocs')]];
+      const balance = data !== null && typeof data === 'object' && data.balance !== null && typeof data.balance === 'object'
+        ? data.balance
+        : null;
+      const money = (value) => '¥' + String(value);
+      let balanceText = t('accountChecking');
+      if (state.phase === 'failed') balanceText = t('accountFailed');
+      else if (balance !== null && balance.available === true) {
+        const parts = [];
+        if (typeof balance.total === 'string') parts.push(t('accountTotal', { amount: money(balance.total) }));
+        if (typeof balance.charge === 'string') parts.push(t('accountCharge', { amount: money(balance.charge) }));
+        if (typeof balance.gift === 'string') parts.push(t('accountGift', { amount: money(balance.gift) }));
+        balanceText = parts.length > 0 ? parts.join(' · ') : t('accountChecking');
+      } else if (balance !== null && balance.reason === 'retired') balanceText = t('accountRetired');
+      else if (balance !== null && balance.reason === 'unauthorized') balanceText = t('accountUnauthorized');
+      else if (balance !== null && balance.reason === 'no-key') balanceText = t('accountNoKey');
+
+      return h('div', { className: 'pp-account' },
+        h('div', { className: 'pp-account-links' },
+          links.map(function (pair) {
+            const href = data !== null && typeof data === 'object' && typeof data[pair[0]] === 'string' ? data[pair[0]] : '';
+            if (href === '') return null;
+            return h('a', {
+              key: pair[0],
+              className: 'pp-account-link',
+              href: href,
+              target: '_blank',
+              rel: 'noreferrer noopener',
+            }, pair[1]);
+          })),
+        h('div', { className: 'pp-account-balance' },
+          h('span', { className: 'pp-account-text' }, balanceText),
+          h('button', {
+            type: 'button',
+            className: 'pp-account-refresh',
+            title: t('accountRefresh'),
+            'aria-label': t('accountRefresh'),
+            disabled: state.phase === 'loading',
+            onClick: load,
+          }, state.phase === 'loading' ? '…' : '↻')));
+    }
     function useOptimizeController({ studio, t, flash, inputActions, draftRef }) {
       const [busy, setBusy] = React.useState(false);
       const abortRef = React.useRef(null);
@@ -2739,6 +2811,7 @@ window.__ModuleLoader__.load({
             stored ? t('keyStoredShort') : configured ? t('keyBadgeOn') : t('keyBadgeOff')),
         ),
         h('p', { className: 'pp-card-desc' }, t('sectionKeyDesc')),
+        h(AccountRow, { studio, t }),
         h('div', { className: 'pp-key-state' },
           h('code', { className: clsx('pp-key-mask', masked === '' ? 'pp-key-mask-empty' : '') }, maskText),
           h('span', { className: 'pp-key-source' }, t('keySource', { source: sourceLabel })),
@@ -3127,7 +3200,14 @@ window.__ModuleLoader__.load({
 .pp-card-title { flex: 1; margin: 0; min-width: 0; font-size: 12px; font-weight: 650; letter-spacing: .01em; }
 .pp-card-note { flex: none; font-size: 10.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-card-note-warn { color: var(--dsw-alias-state-warn-primary, #9a6700); }
-.pp-card-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-account { display: flex; flex-direction: column; gap: 4px; }
+.pp-account-links { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; }
+.pp-account-link { color: var(--dsw-alias-brand-primary, #4f7cff); text-decoration: none; }
+.pp-account-link:hover { text-decoration: underline; }
+.pp-account-balance { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-account-text { min-width: 0; }
+.pp-account-refresh { border: 0.5px solid var(--dsw-alias-border-l2, #3a3f47); background: transparent; color: inherit; border-radius: 6px; padding: 0 6px; line-height: 18px; cursor: pointer; font-size: 11.5px; }
+.pp-account-refresh:disabled { opacity: 0.5; cursor: default; }.pp-card-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 999px; color: var(--dsw-alias-label-secondary, #8a8f98); white-space: nowrap; }
 .pp-badge-on { color: var(--dsw-alias-state-success-primary, #1a7f37); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 45%, transparent); }
 .pp-badge-off { color: var(--dsw-alias-state-warn-primary, #9a6700); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 45%, transparent); }

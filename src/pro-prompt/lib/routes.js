@@ -199,6 +199,8 @@ async function buildKeyView(voiceStatus, context) {
 }
 
 /** Methods one route answers; GET implicitly answers HEAD. */
+const ACCOUNT_TTL_MS = 60 * 1000;
+let accountCache = null;
 function methodList(route) {
   if (Array.isArray(route.methods) && route.methods.length > 0) {
     const allowed = [];
@@ -325,6 +327,24 @@ export function registerRoutes(ctx, options) {
       },
     },
     {
+      name: 'account', method: 'GET', path: ROUTE_PREFIX + '/account',
+      async run() {
+        const resolved = typeof context.resolveKey === 'function' ? await context.resolveKey() : { key: '' };
+        if (typeof resolved.key !== 'string' || resolved.key === '') {
+          throw new HttpError(409, 'KEY_REQUIRED', '还没有可用的密钥，先填入密钥再查询余额');
+        }
+        // One probe per minute per key: the panel may refresh on every open.
+        const stamp = Date.now();
+        const fingerprint = resolved.key.slice(-8);
+        if (accountCache !== null && accountCache.fingerprint === fingerprint && stamp - accountCache.at < ACCOUNT_TTL_MS) {
+          return accountCache.value;
+        }
+        const value = await context.fetchAccount({ apiBase: context.config.apiBase, key: resolved.key });
+        accountCache = { at: stamp, fingerprint, value };
+        return value;
+      },
+    },
+    {
       name: 'default-mode', method: 'POST', path: ROUTE_PREFIX + '/default-mode',
       async run({ req }) {
         const body = await readJsonBody(req, MAX_MODE_BODY_BYTES);
@@ -424,4 +444,5 @@ export function registerRoutes(ctx, options) {
 }
 
 export const internals = { originProblem, readJsonBody, mapError, safeMessage, buildKeyView, methodList, MAX_BODY_BYTES, MAX_VOICE_BODY_BYTES, MAX_KEY_BODY_BYTES };
+
 

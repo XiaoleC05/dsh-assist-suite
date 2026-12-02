@@ -25,6 +25,7 @@ import { Keyring } from './lib/keyring.js';
 import { probeKey } from './lib/keycheck.js';
 import { Optimizer } from './lib/optimize.js';
 import { normalizeMode } from './lib/prompts.js';
+import { fetchAccount } from './lib/account.js';
 import { registerRoutes } from './lib/routes.js';
 import { VoiceService } from './lib/voice.js';
 import { safeMessage } from './lib/errors.js';
@@ -194,6 +195,8 @@ export function apply(ctx, rawConfig) {
     optimizer,
     keyring,
     verifyKey: key => probeKey({ apiKey: key, apiBase: runtimeConfig.apiBase }),
+    resolveKey: () => keyResolver.resolve(),
+    fetchAccount,
     getDefaultMode: () => runtimeConfig.defaultMode,
     invalidateKeyStatus: () => keyResolver.invalidate(),
     getDefaultPersisted: () => defaultPersisted,
@@ -224,3 +227,4 @@ export function apply(ctx, rawConfig) {
 
   return undefined;
 }
+

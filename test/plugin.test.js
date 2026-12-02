@@ -256,3 +256,20 @@ test('POST /assist-suite/restart explains a non-desktop host with 409', async ()
   assert.equal(response.statusCode, 409)
   assert.equal(JSON.parse(response.body).error.code, 'not-desktop')
 })
+
+test('the account route asks for a key instead of calling the provider', async () => {
+  const harness = fakeContext()
+  await plugin.apply(harness.ctx, { confluence: {}, proPrompt: {} })
+  const route = harness.routes.get('/pro-prompt/account')
+  assert.ok(route !== undefined, 'the account route must be registered')
+  const response = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+    end(text) { if (typeof text === 'string') this.body += text },
+  }
+  await route.handler({ method: 'GET', headers: {} }, response)
+  assert.equal(response.statusCode, 409)
+  assert.equal(JSON.parse(response.body).error.code, 'KEY_REQUIRED')
+})
