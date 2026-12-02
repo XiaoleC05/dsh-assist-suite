@@ -86,7 +86,7 @@ test('decodeAudioBase64 accepts a data URI and rejects an empty payload', () => 
 });
 
 test('process returns the polished chat result and timing metadata', async () => {
-  const voice = service(fakeAsr(), fakeChat({ polished: '你好，这是测试。' }));
+  const voice = service(fakeAsr(), fakeChat({ polished: '你好，这是测试。' }), { polish: true });
   const result = await voice.process({ audioBase64: audio(1200), mode: 'faithful' });
   assert.equal(result.transcript, '你好，这是测试。');
   assert.equal(result.text, '你好，这是测试。');
@@ -113,7 +113,7 @@ test('a filler-only transcript returns an empty result without calling polish', 
 });
 
 test('a polish failure keeps the transcript and reports a warning', async () => {
-  const result = await service(fakeAsr(), fakeChat({ polishError: new Error('upstream down') }))
+  const result = await service(fakeAsr(), fakeChat({ polishError: new Error('upstream down') }), { polish: true })
     .process({ audioBase64: audio(800) });
   assert.equal(result.text, '你好，这是测试。');
   assert.equal(result.engine, 'asr');
@@ -121,7 +121,7 @@ test('a polish failure keeps the transcript and reports a warning', async () => 
 });
 
 test('an empty polish answer keeps the recognized transcript and explains why', async () => {
-  const result = await service(fakeAsr(), fakeChat({ polished: '' })).process({ audioBase64: audio(800) });
+  const result = await service(fakeAsr(), fakeChat({ polished: '' }), { polish: true }).process({ audioBase64: audio(800) });
   assert.equal(result.empty, false);
   assert.equal(result.text, '你好，这是测试。');
   assert.equal(result.engine, 'asr');
@@ -149,4 +149,26 @@ test('status reports separate ASR and chat key states', async () => {
   assert.equal(status.asrProvider, 'SiliconFlow');
   assert.equal(status.polishModel, 'deepseek-ai/DeepSeek-V4.1-Flash');
   assert.equal(status.defaultMode, 'structure');
+});
+
+test('auto polish skips a clean transcript and still returns the text', async () => {
+  let calls = 0;
+  const chat = { polish: async () => { calls += 1; return '改写后的句子。'; } };
+  const voice = service(fakeAsr({ transcript: '把这个函数改成异步。' }), chat, { polish: 'auto' });
+  const result = await voice.process({ audioBase64: audio(800) });
+  assert.equal(calls, 0, 'a clean transcript costs no second call');
+  assert.equal(result.text, '把这个函数改成异步。');
+  assert.equal(result.polishSkipped, true);
+  assert.equal(result.engine, 'asr');
+  assert.equal(result.timings.polishMs, 0);
+});
+
+test('auto polish still runs on a messy transcript', async () => {
+  let calls = 0;
+  const chat = { polish: async () => { calls += 1; return '把这个函数改成异步。'; } };
+  const voice = service(fakeAsr({ transcript: '嗯那个把这个函数改成异步' }), chat, { polish: 'auto' });
+  const result = await voice.process({ audioBase64: audio(800) });
+  assert.equal(calls, 1);
+  assert.equal(result.text, '把这个函数改成异步。');
+  assert.equal(result.polishSkipped, false);
 });

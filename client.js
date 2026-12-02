@@ -1557,10 +1557,13 @@ window.__ModuleLoader__.load({
       toastKeyMissing: '未配置 SiliconFlow 密钥，请检查 profile 配置',
       toastAsrKeyMissing: '未配置 SiliconFlow 密钥',
       toastOptimized: '已用「{mode}」优化并替换输入框',
+        toastOptimizeTiming: '（{total}s）',
       toastOptimizedChanged: '优化期间输入有改动，结果已插入光标处',
       toastApplyFailed: '未能写入输入框（可能正忙）',
       toastOptimizeFailed: '优化失败',
       toastVoiceInserted: '已插入语音识别文本',
+        toastVoiceTiming: '（识别 {asr}s）',
+        toastVoiceTimingPolished: '（识别 {asr}s · 润色 {polish}s）',
       toastVoiceEmpty: '没有识别到实质内容',
       toastVoiceFallback: '润色未返回有效内容，已插入识别原文',
       toastVoiceError: '语音处理失败',
@@ -2300,9 +2303,15 @@ window.__ModuleLoader__.load({
             flash(t('toastApplyFailed'));
             return;
           }
-          flash(changed
+          const baseToast = changed
             ? t('toastOptimizedChanged')
-            : t('toastOptimized', { mode: modeName(mode) }));
+            : t('toastOptimized', { mode: modeName(mode) });
+          const totalSeconds = result !== null && typeof result === 'object'
+            && result.timings !== null && typeof result.timings === 'object'
+            && typeof result.timings.totalMs === 'number'
+            ? (result.timings.totalMs / 1000).toFixed(1)
+            : '';
+          flash(totalSeconds === '' ? baseToast : baseToast + ' ' + t('toastOptimizeTiming', { total: totalSeconds }));
         } catch (error) {
           if (!mountedRef.current) return;
           if (controller.signal.aborted) return;
@@ -2421,9 +2430,20 @@ window.__ModuleLoader__.load({
             setPhase('idle');
             return;
           }
-          flash(typeof data.warning === 'string' && data.warning !== ''
+          const asrSeconds = data.timings !== null && typeof data.timings === 'object' && typeof data.timings.asrMs === 'number'
+            ? (data.timings.asrMs / 1000).toFixed(1)
+            : '';
+          const polishSeconds = data.timings !== null && typeof data.timings === 'object' && typeof data.timings.polishMs === 'number'
+            ? (data.timings.polishMs / 1000).toFixed(1)
+            : '';
+          const timingSuffix = asrSeconds === ''
+            ? ''
+            : data.polishSkipped === true || polishSeconds === '0.0'
+              ? ' ' + t('toastVoiceTiming', { asr: asrSeconds })
+              : ' ' + t('toastVoiceTimingPolished', { asr: asrSeconds, polish: polishSeconds });
+          flash((typeof data.warning === 'string' && data.warning !== ''
             ? t('toastVoiceFallback')
-            : t('toastVoiceInserted'));
+            : t('toastVoiceInserted')) + timingSuffix);
           setPhase('idle');
         } catch (error) {
           if (!mountedRef.current) return;

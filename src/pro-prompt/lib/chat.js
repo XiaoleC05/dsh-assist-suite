@@ -187,11 +187,15 @@ export class SiliconFlowChatClient {
 
   /** Optimize one prompt for agent input with the selected chat model. */
   async optimize(text, mode, signal) {
+    const started = Date.now();
+    let firstMs = 0;
+    let reviewMs = 0;
     const normalized = normalizeMode(mode, this.config.defaultMode);
     const catalog = this.config.capabilityCatalog;
     const body = buildOptimizeBody(text, normalized, this.config.polishModel, this.config.maxOutputTokens, catalog);
     const payload = await this.request(body, { timeoutMs: this.config.optimizeTimeoutMs, signal });
     const candidate = cleanModelText(extractMessageText(payload));
+    firstMs = Date.now() - started;
     // In structure mode the candidate may still contain placeholders; the
     // critique pass is allowed to repair them. Only reject an empty/refusal
     // candidate before that pass.
@@ -204,13 +208,30 @@ export class SiliconFlowChatClient {
     // fabricated facts, placeholder tokens, and capability names. This is the
     // "analyze → build → critique → finalize" loop used by prompt-optimization
     // projects such as TextGrad/OPRO/AdalFlow.
-    if (normalized === MODE_STRUCTURE && needsStructureReview(candidate)) {
+    // The review pass costs a full extra round trip, so it only runs when asked
+    // for (`always`), or when `auto` finds a real defect: placeholder tokens.
+    // Missing headings are style, not a defect worth doubling the latency.
+    const reviewMode = this.config.review === undefined ? 'auto' : this.config.review;
+    const needsReview = reviewMode === 'never'
+      ? false
+      : reviewMode === 'always'
+        ? normalized === MODE_STRUCTURE
+        : normalized === MODE_STRUCTURE && hasPlaceholderOutput(candidate);
+    if (needsReview) {
       try {
         const reviewBody = buildCritiqueBody(text, candidate, this.config.polishModel, this.config.maxOutputTokens, catalog);
+        const reviewStarted = Date.now();
         const reviewPayload = await this.request(reviewBody, { timeoutMs: this.config.optimizeTimeoutMs, signal });
+        reviewMs = Date.now() - reviewStarted;
         const reviewed = cleanModelText(extractMessageText(reviewPayload));
         if (isUsefulOptimizedText(reviewed, normalized)) {
-          return { text: reviewed, mode: normalized, model: body.model, reviewed: true };
+          return {
+            text: reviewed,
+            mode: normalized,
+            model: body.model,
+            reviewed: true,
+            timings: { firstMs, reviewMs, totalMs: Date.now() - started },
+          };
         }
         if (hasPlaceholderOutput(reviewed) || hasPlaceholderOutput(candidate)) {
           throw new ChatError('生成结果仍含占位符，未达到“完整提示词”要求，请重试。', 'PLACEHOLDER_OUTPUT', 502);
@@ -227,12 +248,18 @@ export class SiliconFlowChatClient {
       }
     }
 
-    return { text: candidate, mode: normalized, model: body.model, reviewed: false };
+    return {
+      text: candidate,
+      mode: normalized,
+      model: body.model,
+      reviewed: false,
+      timings: { firstMs, reviewMs, totalMs: Date.now() - started },
+    };
   }
 
   /** Polish one transcript with the built-in speech prompt for the chosen mode. */
   async polish(transcript, mode, signal) {
-    const body = buildSpeechPolishBody(transcript, mode, this.config.polishModel);
+    const body = buildSpeechPolishBody(transcript, mode, this.config.polishModel, this.config.maxOutputTokens);
     const payload = await this.request(body, { timeoutMs: this.config.speechTimeoutMs, signal });
     const cleaned = cleanModelText(extractMessageText(payload));
     return isUsefulVoiceText(cleaned) ? cleaned : '';

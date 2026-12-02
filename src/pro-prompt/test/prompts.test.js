@@ -102,7 +102,7 @@ test('request bodies use the extracted models, temperatures, and user messages',
   const voice = buildSpeechPolishBody('原始口语', 'faithful', 'deepseek-ai/DeepSeek-V4.1-Flash');
   assert.equal(voice.model, 'deepseek-ai/DeepSeek-V4.1-Flash');
   assert.equal(voice.temperature, 0.2);
-  assert.equal(voice.max_tokens, 512);
+  assert.equal(voice.max_tokens, 64, 'short input caps the polish budget');
   assert.equal(voice.messages[0].content, SPEECH_PROMPTS.faithful);
   assert.equal(voice.messages[1].content, voiceUserMessage('原始口语'));
 

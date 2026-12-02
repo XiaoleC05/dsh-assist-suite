@@ -18,7 +18,8 @@ test('defaults match the selected providers', () => {
   assert.equal(config.language, 'zh');
   assert.equal(config.defaultMode, 'structure');
   assert.equal(config.maxSeconds, 60);
-  assert.equal(config.polish, true);
+  assert.equal(config.polish, 'auto', 'polish skips clean transcripts by default');
+  assert.equal(config.review, 'auto', 'structure review only runs on placeholders by default');
   assert.equal(Object.isFrozen(config), true);
   assert.equal(DEFAULTS.asrModel, 'Qwen/Qwen3-ASR-1.7B');
 });

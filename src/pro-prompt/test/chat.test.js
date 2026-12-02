@@ -26,7 +26,7 @@ test('structure optimize generates then reviews with the capability catalog', as
   const client = clientWith(async (url, options) => {
     calls.push({ url, options });
     return json({ choices: [{ message: { content: '```markdown\n优化后的提示词：\n## 任务\n修复登录 500\n```' } }] });
-  });
+  }, { review: 'always' });
   const result = await client.optimize('登录 500 修一下', 'structure');
   assert.equal(result.text, '## 任务\n修复登录 500');
   assert.equal(result.mode, 'structure');
@@ -74,7 +74,7 @@ test('voice polish uses the verbatim built-in faithful speech prompt', async () 
   const body = JSON.parse(calls[0].options.body);
   assert.equal(body.messages[0].content, SPEECH_PROMPTS.faithful);
   assert.equal(body.temperature, 0.2);
-  assert.equal(body.max_tokens, 512);
+  assert.equal(body.max_tokens, 64, 'a short transcript gets the minimum polish budget');
 });
 
 test('an empty or refusal answer is a visible optimization failure', async () => {
@@ -121,4 +121,27 @@ test('upstream failures map to actionable codes without echoing the key', async 
 test('extractMessageText accepts native response shapes', () => {
   assert.equal(extractMessageText({ output: { choices: [{ message: { content: [{ text: '甲' }, { text: '乙' }] } }] } }), '甲乙');
   assert.equal(extractMessageText({ output: { text: '丙' } }), '丙');
+});
+
+test('auto review skips the second call when the first answer is sound', async () => {
+  const calls = [];
+  const client = clientWith(async (url, options) => {
+    calls.push(JSON.parse(options.body));
+    return json({ choices: [{ message: { content: '## 任务\n修复登录 500\n## 输入\n报错栈\n## 执行步骤\n1. 复现\n## 输出\n补丁\n## 验收\n测试通过' } }] });
+  });
+  const result = await client.optimize('登录 500 修一下', 'structure');
+  assert.equal(result.reviewed, false, 'auto leaves the answer alone');
+  assert.equal(calls.length, 1, 'one round trip instead of two');
+  assert.equal(result.timings.reviewMs, 0);
+  assert.ok(typeof result.timings.totalMs === 'number');
+});
+
+test('review: never never spends the second call, placeholders or not', async () => {
+  const calls = [];
+  const client = clientWith(async (url, options) => {
+    calls.push(JSON.parse(options.body));
+    return json({ choices: [{ message: { content: '## 任务\n修复登录 500 [[占位]]' } }] });
+  }, { review: 'never' });
+  await client.optimize('登录 500 修一下', 'structure').catch(() => {});
+  assert.equal(calls.length, 1);
 });

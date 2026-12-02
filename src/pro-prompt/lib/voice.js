@@ -105,6 +105,7 @@ export class VoiceService {
     this.config = options.config;
     this.asr = options.asr;
     this.chat = options.chat;
+
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
   }
 
@@ -172,7 +173,13 @@ export class VoiceService {
     let engine = 'asr';
     let warning;
     let polishMs = 0;
-    if (this.config.polish !== false) {
+    // `auto` spends the second call only on transcripts that need it: filler
+    // words, missing punctuation, or repeated fragments. A clean sentence goes
+    // back after ASR alone.
+    const polishSetting = this.config.polish;
+    const wantsPolish = polishSetting === true
+      || (polishSetting === 'auto' && !looksCleanTranscript(transcript));
+    if (wantsPolish) {
       const polishStarted = this.now();
       try {
         const polished = await this.chat.polish(transcript, mode, input.signal);
@@ -203,6 +210,7 @@ export class VoiceService {
       mode,
       engine,
       empty: text === '',
+      polishSkipped: wantsPolish === false,
       ...(warning === undefined ? {} : { warning }),
       durationMs: wav.durationMs,
       timings: { asrMs, polishMs },
@@ -214,7 +222,33 @@ export class VoiceService {
   }
 }
 
+const FILLER_PATTERN = /(嗯|呃|啊|那个|就是说|然后呢|这个这个|对对对)/;
+const END_PUNCT = /[。！？!?.]$/;
+
+/**
+ * Whether a transcript already reads like written text: no filler words, ends
+ * with punctuation, and no short fragment repeated back to back. Used by the
+ * `auto` polish setting to skip a call that would change nothing.
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function looksCleanTranscript(text) {
+  const value = String(text ?? '').trim();
+  if (value.length < 6) return false;
+  if (FILLER_PATTERN.test(value)) return false;
+  if (!END_PUNCT.test(value)) return false;
+  const repeated = /(.)\1{2,}/u;
+  if (repeated.test(value)) return false;
+  return true;
+}
+
 /** Kept for tests and future adapters. */
 export function isUsablePolishedText(value) {
   return isUsefulVoiceText(value);
 }
+
+
+
+
+
+

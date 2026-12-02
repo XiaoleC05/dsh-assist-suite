@@ -31,7 +31,9 @@ DeepSeek Harness 的一个插件包：侧栏对话助手。它把工作区长期
 
 ```yaml
 confluence: {}          # 长期记忆
-proPrompt: {}           # 输入增强
+proPrompt:              # 输入增强
+  polish: auto          # auto：识别文本已通顺就不再调润色；true/false 强制开关
+  review: auto          # auto：结构优化只在出现占位符时才做第二轮复查
 style:                  # 风格预设；页面改，写回这里
   selections:
     reply: im-peer      # 聊天回复

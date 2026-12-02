@@ -31,7 +31,11 @@ export const DEFAULTS = Object.freeze({
   optimizeTimeoutMs: 180000,
   maxPromptChars: 20000,
   maxOutputTokens: 2048,
-  polish: true,
+  // 'auto' skips the polish call when the transcript already reads clean.
+  polish: 'auto',
+  // Structure mode may spend a second call on an adversarial review; 'auto' only
+  // does that when the first answer still carries placeholder tokens.
+  review: 'auto',
 });
 
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
@@ -48,6 +52,22 @@ export function cleanText(value) {
   return typeof value === 'string' ? value.replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim() : '';
 }
 
+/** `true` | `false` | `'auto'`; anything else falls back to the default. */
+function resolvePolish(value) {
+  if (value === true || value === false) return value;
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (text === 'auto') return 'auto';
+  if (text === 'off' || text === 'false' || text === 'never') return false;
+  if (text === 'on' || text === 'true' || text === 'always') return true;
+  return DEFAULTS.polish;
+}
+
+/** `'auto'` | `'always'` | `'never'` for the structure-mode review pass. */
+function resolveReview(value) {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (text === 'always' || text === 'never' || text === 'auto') return text;
+  return DEFAULTS.review;
+}
 function asBoolean(value, fallback) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'string') {
@@ -120,7 +140,9 @@ export function resolveConfig(raw) {
     optimizeTimeoutMs: clampInt(input.optimizeTimeoutMs, 10000, 180000, DEFAULTS.optimizeTimeoutMs),
     maxPromptChars: clampInt(input.maxPromptChars, 200, 200000, DEFAULTS.maxPromptChars),
     maxOutputTokens: clampInt(input.maxOutputTokens, 128, 8192, DEFAULTS.maxOutputTokens),
-    polish: asBoolean(input.polish, DEFAULTS.polish),
+    polish: resolvePolish(input.polish),
+    review: resolveReview(input.review),
   });
   return { config, warnings };
 }
+

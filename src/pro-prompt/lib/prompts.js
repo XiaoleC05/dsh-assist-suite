@@ -309,8 +309,11 @@ export function optimizeUserMessage(text) {
 }
 
 /** Build the selected chat model request body used to polish one transcript. */
-export function buildSpeechPolishBody(transcript, mode, model) {
+export function buildSpeechPolishBody(transcript, mode, model, maxTokens = 512) {
   const normalized = normalizeMode(mode);
+  // Polish rewrites, it never expands: cap the budget from the transcript so a
+  // short phrase cannot wait for a 512-token generation.
+  const budget = Math.min(512, Math.max(64, Math.ceil(String(transcript ?? '').length * 1.8)));
   return {
     model,
     messages: [
@@ -318,7 +321,7 @@ export function buildSpeechPolishBody(transcript, mode, model) {
       { role: 'user', content: voiceUserMessage(transcript) },
     ],
     temperature: normalized === MODE_FAITHFUL ? 0.2 : 0.4,
-    max_tokens: 512,
+    max_tokens: Math.min(512, maxTokens, budget),
     stream: false,
   };
 }
