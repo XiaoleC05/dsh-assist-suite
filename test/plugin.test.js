@@ -95,7 +95,10 @@ test('the fused entry registers the memory tools, panel routes, input routes and
   assert.match(styleSection.text, /DeepSeek Harness/)
   assert.ok(styleSection.text.length <= 1600)
 
-  assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality'])
+  assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality', 'grill-me'])
+  const grill = harness.skills.find(skill => skill.name === 'grill-me')
+  assert.match(grill.content, /隐含假设/)
+  assert.match(grill.content, /能不能上/)
   assert.equal(harness.events.includes('llm/stream'), false, 'no model-stream hook is registered')
 })
 
@@ -116,7 +119,7 @@ test('the input-enhancement status route answers with the current version and ke
   const payload = JSON.parse(response.body)
   assert.equal(payload.ok, true)
   assert.equal(payload.data.version, '1.5.0')
-  assert.equal(payload.data.quickPrompts.length, 4, 'the composer gets the preset prompts')
+  assert.equal(payload.data.quickPrompts.length, 5, 'the composer gets the preset prompts')
   assert.equal(typeof payload.data.quickPrompts[0].text, 'string')
   assert.equal(payload.data.key.ref, 'SILICONFLOW_API_KEY')
   assert.equal(typeof payload.data.key.canSave, 'boolean')

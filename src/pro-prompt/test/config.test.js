@@ -80,7 +80,7 @@ test('an empty env file path stays empty', () => {
 
 test('quick prompts normalize strings, objects, and a bad list', () => {
   const clean = resolveConfig({});
-  assert.equal(clean.config.quickPrompts.length, 4);
+  assert.equal(clean.config.quickPrompts.length, 5, 'four utilities plus the grill prompt');
   assert.equal(clean.config.quickPrompts[0].label, '没看懂，重讲');
   assert.match(clean.config.quickPrompts[0].text, /大白话/);
 
@@ -101,6 +101,6 @@ test('quick prompts normalize strings, objects, and a bad list', () => {
   assert.equal(many.config.quickPrompts.length, 6, 'list is capped');
 
   const empty = resolveConfig({ quickPrompts: [] });
-  assert.equal(empty.config.quickPrompts.length, 4, 'empty list falls back to the defaults');
+  assert.equal(empty.config.quickPrompts.length, 5, 'empty list falls back to the defaults');
   assert.ok(empty.warnings.some(warning => warning.includes('quickPrompts')));
 });

@@ -35,6 +35,50 @@ const RESTART_STATUS_PATH = '/assist-suite/restart/status'
 const RESTART_PATH = '/assist-suite/restart'
 
 /** 输出质量技能正文：对最终回答做优化与统一规范。 */
+// Adversarial review (`grill-me`): the counterpart to the reply styles. A style
+// changes the tone; this skill changes the job — interrogate the plan instead of
+// reassuring the author. Kept short so the model actually follows the order.
+const GRILL_SKILL = `# 拷问（grill-me）
+
+用途：被要求“拷问我”“评审这个方案”“找漏洞”时使用。目标是找出会让方案失败的东西，不是让作者舒服。
+语气：短句、直接、不夸、不铺垫。结论必须能落到“能不能上”。
+
+## 1 复述
+
+用一句话复述方案要点，确认双方理解一致。只写一句，不复述原话。
+
+## 2 隐含假设
+
+列出 3–5 条方案成立所依赖的假设，每条后面写“若不成立会怎样”。
+假设要具体到可验证：数据量、用户行为、依赖服务、成本、时间。
+
+## 3 致命问题
+
+最多 3 条，按影响排序。每条写：
+- 现象（会在什么时候暴露）
+- 判据（怎么验证它存在：指标、命令、实验）
+- 代价（不解决会损失什么）
+
+## 4 反例与边界
+
+给出至少一个会让方案失效的场景：规模、并发、极端输入、依赖失败、资金或合规约束。
+
+## 5 追问
+
+最多 5 个问题，一次问完。问题必须能用“是/否/一个数字”回答，不要问开放式的“你怎么看”。
+
+## 6 结论
+
+三选一：能上 / 不能上 / 补一条才能上。
+写清补哪一条，以及补完怎么验证。
+
+## 禁止
+
+- 不写“整体思路不错”“可以考虑优化”这类没有判据的话。
+- 不给未经验证的数字。
+- 不重复作者的表述超过一句。
+- 拷问结束后不追加安慰或总结段。
+`
 const OUTPUT_QUALITY_SKILL = `# 输出优化与统一规范
 
 用于给出最终回答前的润色与自检。目标是让回答清晰、一致、可执行，而不是改变事实或结论。
@@ -116,6 +160,15 @@ export function apply(ctx, config) {
       invocation: { modelInvocable: true, userInvocable: true },
       content: OUTPUT_QUALITY_SKILL,
     }), 'assist-suite: output quality skill')
+
+    ctx.effect(() => skills.register({
+      name: 'grill-me',
+      description: '对抗式评审：列出隐含假设、致命问题、反例与追问，最后给出能不能上的结论。',
+      whenToUse: '需要拷问一个方案、找漏洞、判断能不能上，或用户说“拷问我 / 评审一下”时使用。',
+      source: 'runtime',
+      invocation: { modelInvocable: true, userInvocable: true },
+      content: GRILL_SKILL,
+    }), 'assist-suite: grill skill')
   }
 
   const webServer = ctx.webServer
