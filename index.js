@@ -159,8 +159,8 @@ export function apply(ctx, config) {
   if (skills !== null && skills !== undefined && typeof skills.register === 'function') {
     ctx.effect(() => skills.register({
       name: 'output-quality',
-      description: '逐个问题访谈式评审：一次一个问题、每题给具体选项，按目标/用户/数据/依赖/成本/上线六个分支推进，最后给决策清单。',
-      whenToUse: '用户说“拷问我 / grill me / 压测这个方案”，或需要把方案问清楚、达成共识时使用。',
+      description: '输出优化与统一规范：结论先行、结构一致、术语统一、格式与标点规范、未验证断言明确标注。',
+      whenToUse: '给出最终回答前，或需要润色、统一格式与术语、做交付自检时使用。',
       source: 'runtime',
       invocation: { modelInvocable: true, userInvocable: true },
       content: OUTPUT_QUALITY_SKILL,
@@ -168,8 +168,8 @@ export function apply(ctx, config) {
 
     ctx.effect(() => skills.register({
       name: 'grill-me',
-      description: '对抗式评审：列出隐含假设、致命问题、反例与追问，最后给出能不能上的结论。',
-      whenToUse: '需要拷问一个方案、找漏洞、判断能不能上，或用户说“拷问我 / 评审一下”时使用。',
+      description: '逐个问题访谈式评审：一次一个问题、每题给具体选项，按目标/用户/数据/依赖/成本/上线六个分支推进，最后给决策清单。',
+      whenToUse: '用户说“拷问我 / grill me / 压测这个方案”，或需要把方案问清楚、达成共识时使用。',
       source: 'runtime',
       invocation: { modelInvocable: true, userInvocable: true },
       content: GRILL_SKILL,
