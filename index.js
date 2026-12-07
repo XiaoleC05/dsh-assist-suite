@@ -35,54 +35,46 @@ const RESTART_STATUS_PATH = '/assist-suite/restart/status'
 const RESTART_PATH = '/assist-suite/restart'
 
 /** 输出质量技能正文：对最终回答做优化与统一规范。 */
-// `grill-me`: interview the user one question at a time until every branch of
-// the plan is decided, then hand back a decision list.
-//
-// Method adapted from RobMitt/grill-me-skill (2.1k stars, no license file); the
-// text below is our own and targets DSH's tools: `ask_user_question` instead of
-// the Claude popup, and the DSH runtime skill format instead of SKILL.md.
-const GRILL_SKILL = `# 拷问（grill-me）
+// `grilling` is the method; `grill-me` is the user-facing entry that delegates to
+// it. Structure mirrors mattpocock/skills (MIT): a design tree walked in rounds,
+// where each round asks the whole frontier at once and every question carries a
+// recommendation. Adapted to DSH: `ask_user_question` submits a whole round, and
+// facts are gathered with file reads or a subagent instead of asking the user.
+const GRILLING_SKILL = `# 拷问（grilling）
 
-用途：用户说“拷问我”“grill me”“压测这个方案”“帮我找漏洞”时使用。
-目标：用逐个问题的访谈把方案的每个分叉问清楚，直到双方对同一个方案达成共识。
+用途：用户要压测一个方案、决定或想法，或说“grill 我”“拷问我”时使用。
+目标：用访谈把一棵设计树走完，直到双方对同一份方案达成一致。
 
-## 提问方式
+## 设计树与轮次
 
-- 每个问题都调用 ask_user_question 工具，做成多选题；不要用纯文本提问。
-- 一次只问一个问题，等到回答再问下一个。
-- 每题给 2–4 个具体选项，选项写真实的取舍（例如“先做只读面板”对“先做写入”），不要写“是/否”，除非确实只有两种可能。
-- 用户始终可以自己写答案；不要替他做决定。
+- 把方案拆成一棵设计树：每个决定下面挂着依赖它的决定。
+- “前沿”指前置条件已经确定、现在就能问的决定。
+- 每一轮把整个前沿一次问完，然后等回答；依赖未决问题的，留到下一轮。
 
-## 推进顺序
+## 一轮怎么问
 
-按分支走，每个分支问清再进下一个：
-1. 目标与验收：做完怎么算成功，用什么指标判断。
-2. 用户与场景：谁用、多久用一次、失败时他在做什么。
-3. 数据与规模：数据量、增长速度、峰值。
-4. 依赖与失败：依赖谁、它挂了怎么办、最坏情况是什么。
-5. 成本与时间：花多少、多久、谁来维护。
-6. 上线与回滚：怎么灰度、出问题怎么退。
+每个问题都要有：标题、正文（可以列多个选项）、你的推荐答案。
+用 ask_user_question 一次提交整轮（questions 数组），每题 2–4 个选项，推荐项在标签后写“（推荐）”。
+把问题写成“回答 yes 就等于接受推荐答案”。
 
-## 流程
+没有工具可用时，纯文本按这个格式：
 
-1. 收到回答后，用一两句话确认这个决定，然后立刻问下一个问题。
-2. 能通过读代码、配置或文件自己确认的，先去读，不要问用户。
-3. 发现两个决定互相冲突时，当场指出，请用户选一个。
-4. 所有分支有答案后，给一份决策清单：每条写“决定 / 理由 / 影响”。
-5. 还有必须拿到外部信息才能定的，单列“待确认”。
+❓ Q1 - 标题：问题正文
+➡️ 建议：xxx
 
-## 结束条件
+## 事实与决定
 
-- 六个分支都有明确答案；或
-- 用户说停；或
-- 剩下的问题依赖外部信息。
+- 事实由你去找：读文件、跑命令；跨多个文件时派 subagent（独立上下文）。不要问用户能自己查到的事。
+- 决定属于用户：每个决定都摆到用户面前，等回答。
 
-## 禁止
+## 结束
 
-- 一次问多个问题。
-- 用“你怎么看”这类开放式提问代替具体选项。
-- 未经确认就把方案写进结论。
-- 结束后不给决策清单。
+前沿为空，表示每个分支都问过、没有默默假设。用户确认达成一致之前，不要动手实现。
+`
+
+const GRILL_ME_SKILL = `# grill-me
+
+用户级入口。收到后加载并遵循 grilling 技能：按轮次推进设计树，不要一次性抛出所有问题，也不要在确认前动手实现。
 `
 const OUTPUT_QUALITY_SKILL = `# 输出优化与统一规范
 
@@ -167,13 +159,22 @@ export function apply(ctx, config) {
     }), 'assist-suite: output quality skill')
 
     ctx.effect(() => skills.register({
-      name: 'grill-me',
-      description: '逐个问题访谈式评审：一次一个问题、每题给具体选项，按目标/用户/数据/依赖/成本/上线六个分支推进，最后给决策清单。',
-      whenToUse: '用户说“拷问我 / grill me / 压测这个方案”，或需要把方案问清楚、达成共识时使用。',
+      name: 'grilling',
+      description: '设计树访谈：按轮次推进，每轮把当前前沿一次问完，每个问题带推荐答案；事实自己查，决定交用户。',
+      whenToUse: '要压测一个方案或决定、需要把隐含前提逐条问清时使用。',
       source: 'runtime',
       invocation: { modelInvocable: true, userInvocable: true },
-      content: GRILL_SKILL,
-    }), 'assist-suite: grill skill')
+      content: GRILLING_SKILL,
+    }), 'assist-suite: grilling skill')
+
+    ctx.effect(() => skills.register({
+      name: 'grill-me',
+      description: '用户入口：转到 grilling，按轮次拷问方案直到达成一致。',
+      whenToUse: '用户说“拷问我 / grill me / 压测这个方案”时使用。',
+      source: 'runtime',
+      invocation: { modelInvocable: false, userInvocable: true },
+      content: GRILL_ME_SKILL,
+    }), 'assist-suite: grill-me skill')
   }
 
   const webServer = ctx.webServer

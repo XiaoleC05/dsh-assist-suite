@@ -1,0 +1,17 @@
+feat(grill): 按 mattpocock/skills 的 grilling 重做——设计树 + 轮次前沿
+
+上游更正：不是 RobMitt/grill-me-skill，而是 mattpocock/skills（MIT，★341k）。
+它的 grill-me 只是薄封装，正文在 grilling：把方案当设计树，按轮次推进；
+每轮把“前置已定、现在就能问”的整条前沿一次问完，每题带推荐答案；
+事实自己查（可派 subagent），决定交用户；前沿空了才算结束，确认前不动手。
+
+适配
+- 两个运行时技能：
+  · grilling —— 方法本体：设计树、前沿、轮次格式（❓ Q1 / ➡️ 建议）、事实与决定的分工、结束条件。
+  · grill-me —— 用户入口，modelInvocable=false，只做转交。
+- 工具适配：上游用纯文本提问，这里用 ask_user_question 一次提交整轮（questions 数组），
+  推荐项在标签后写“（推荐）”，保留纯文本回退格式。
+- 预设「拷问我」文案不变，仍然一键开始。
+
+验证：npm test 508 pass（断言：设计树、前沿、ask_user_question、推荐答案、wrapper 的 modelInvocable=false）；
+npm run check 82 文件。
