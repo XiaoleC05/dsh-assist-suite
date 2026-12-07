@@ -34,6 +34,9 @@ confluence: {}          # 长期记忆
 proPrompt:              # 输入增强
   polish: auto          # auto：识别文本已通顺就不再调润色；true/false 强制开关
   review: auto          # auto：结构优化只在出现占位符时才做第二轮复查
+  quickPrompts:         # 输入框「预设提问」按钮里的条目，点一下直接发送
+    - { label: 没看懂，重讲, text: 没有看懂你的回答，用大白话直观的语言再讲一遍。 }
+    - { label: 给个例子, text: 给一个具体例子，说明它怎么用。 }
 style:                  # 风格预设；页面改，写回这里
   selections:
     reply: im-peer      # 聊天回复
