@@ -52,7 +52,16 @@ export function stripCode(text) {
 }
 
 export function createCheckStats() {
-  return { checked: 0, hits: 0, byWord: {}, recent: [] }
+  return { checked: 0, hits: 0, byWord: {}, recent: [], commentHits: 0, recentComments: [] }
+}
+
+/** Fold one comment scan into the counters. */
+export function recordComments(stats, hits) {
+  if (hits.length === 0) return stats
+  stats.commentHits += hits.length
+  stats.recentComments.push(...hits)
+  if (stats.recentComments.length > MAX_RECENT) stats.recentComments.splice(0, stats.recentComments.length - MAX_RECENT)
+  return stats
 }
 
 /** Fold one hit set into the counters and the bounded recent list. */
@@ -89,3 +98,37 @@ export function compileMatcher(words) {
     return list.filter(word => seen.has(word))
   }
 }
+
+// Comment quality check: a comment that restates the code is noise. This scans
+// fenced code blocks in the reply for comment lines whose text starts with a
+// "what" verb ("获取/初始化/设置", "get/set/init"), which is the pattern the style
+// rules forbid. Only counts and short samples leave this function.
+
+const WHAT_VERB_ZH = /^(获取|拿到|取得|初始化|设置|定义|创建|新建|返回|处理|判断|循环|遍历|打印|输出|调用|导入|引入|构造|赋值|检查|校验|更新|删除|添加|移除|读取|写入|保存|加载|发送|接收|渲染|显示|隐藏|绑定|注册)/;
+const WHAT_VERB_EN = /^(get|set|init|initialize|create|define|return|handle|loop|iterate|print|log|update|delete|remove|add|check|validate|read|write|save|load|send|receive|render|show|hide|bind|register)\b/i;
+
+/**
+ * Find "what" comments inside fenced code blocks.
+ * @param {string} text
+ * @returns {string[]} up to five comment bodies
+ */
+export function findCommentHits(text) {
+  const source = String(text ?? '');
+  const hits = [];
+  const fence = /```[^\n`]*\n([\s\S]*?)```/g;
+  let block = fence.exec(source);
+  while (block !== null && hits.length < 5) {
+    for (const line of block[1].split('\n')) {
+      const comment = /^\s*(?:\/\/|#)\s*(.+?)\s*$/.exec(line);
+      if (comment === null) continue;
+      const body = comment[1];
+      if (body === '' || body.length > 30) continue;
+      if (!WHAT_VERB_ZH.test(body) && !WHAT_VERB_EN.test(body)) continue;
+      hits.push(body);
+      if (hits.length >= 5) break;
+    }
+    block = fence.exec(source);
+  }
+  return hits;
+}
+

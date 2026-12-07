@@ -9,7 +9,7 @@
 import { SCENARIOS, stylesByGroup } from './catalog.js'
 import { DEFAULTS, normalizeStyleConfig, withSelections } from './config.js'
 import { SECTION_NAME, buildStyleSection } from './text.js'
-import { compileMatcher, createCheckStats, recordHits, textOfStream } from './check.js'
+import { compileMatcher, createCheckStats, findCommentHits, recordComments, recordHits, textOfStream } from './check.js'
 import { createModuleLogger, safeGet } from '../kit.js'
 import { guard, readJsonBody, sendError, sendJson } from '../web.js'
 
@@ -106,6 +106,11 @@ export function apply(ctx, rawConfig) {
     const text = textOfStream(event.data?.stream)
     if (text === '') return
     stats.checked += 1
+    const comments = findCommentHits(text)
+    if (comments.length > 0) {
+      recordComments(stats, comments)
+      log('warn', 'style.comment-noise', { count: comments.length, sample: comments.slice(0, 2), turn: event.data?.turn ?? null })
+    }
     const hits = matcher(text)
     if (hits.length === 0) return
     recordHits(stats, hits)
@@ -130,6 +135,8 @@ export function apply(ctx, rawConfig) {
       checked: stats.checked,
       hits: stats.hits,
       byWord: { ...stats.byWord },
+      commentHits: stats.commentHits,
+      recentComments: stats.recentComments.slice(-5),
       recent: stats.recent.slice(-10),
     },
     catalog: catalogView(),
@@ -201,3 +208,4 @@ export function apply(ctx, rawConfig) {
 
   return { getState: state }
 }
+

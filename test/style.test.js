@@ -26,14 +26,20 @@ function fakeHost(options = {}) {
     connection: { requestRejection: () => undefined },
     ...(options.services ?? {}),
   }
+  const handlers = new Map()
   const ctx = {
     ...services,
     get: name => services[name],
     effect: fn => fn(),
+    on(event, handler) {
+      if (!handlers.has(event)) handlers.set(event, [])
+      handlers.get(event).push(handler)
+      return () => {}
+    },
     logger: { info() {}, warn() {}, error() {} },
     fiber: { entry: { id: 'assist-core' } },
   }
-  return { ctx, routes, sections, services }
+  return { ctx, routes, sections, services, handlers }
 }
 
 function mockResponse() {
@@ -230,4 +236,38 @@ test('the style section stays inside its token budget', async () => {
   assert.ok(section.chars <= 420, 'section grew past the budget: ' + section.chars)
   assert.match(section.text, /按产物取风格/)
   assert.match(section.text, /禁用词/)
+})
+
+test('comment noise is counted inside code fences only', async () => {
+  const { findCommentHits, createCheckStats, recordComments } = await import('../src/style/check.js')
+  const block = [
+    '```js',
+    '// 获取用户列表',
+    'const users = await api.get("/users")',
+    '// 这里必须跳过空 id，否则下游会崩',
+    '```',
+  ].join('\n')
+  assert.deepEqual(findCommentHits(block), ['获取用户列表'])
+  assert.deepEqual(findCommentHits(['```ts', '// get the user list', '```'].join('\n')), ['get the user list'])
+  assert.deepEqual(findCommentHits('// 获取用户列表'), [], 'prose is not code')
+  assert.deepEqual(findCommentHits(['```js', '// 看起来像 what 但超过三十个字所以不算的注释很长很长很长很长很长', '```'].join('\n')), [])
+  const stats = createCheckStats()
+  recordComments(stats, ['获取用户列表', 'set state'])
+  assert.equal(stats.commentHits, 2)
+  assert.deepEqual(stats.recentComments, ['获取用户列表', 'set state'])
+})
+
+test('the route reports comment noise next to banned words', async () => {
+  const host = fakeHost()
+  apply(host.ctx, {})
+  const handlers = host.handlers.get('session/event') ?? []
+  assert.ok(handlers.length > 0)
+  const message = (stream) => ({ type: 'assistant/message', data: { turn: 1, step: 1, stream } })
+  const code = ['```js', '// 初始化状态', 'const s = 0', '```'].join('\n')
+  for (const handler of handlers) handler({}, message([{ type: 'text-delta', index: 0, text: code }]))
+  const response = { statusCode: 0, headers: {}, body: '', setHeader(n, v) { this.headers[n.toLowerCase()] = v }, end(t) { if (typeof t === 'string') this.body += t } }
+  await host.routes.get(STYLE_PATH).handler({ method: 'GET', headers: {} }, response)
+  const payload = JSON.parse(response.body)
+  assert.equal(payload.data.check.commentHits, 1)
+  assert.deepEqual(payload.data.check.recentComments, ['初始化状态'])
 })

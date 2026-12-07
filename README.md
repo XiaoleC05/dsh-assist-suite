@@ -85,5 +85,6 @@ npm run check                   # 全量语法检查，81 个文件
 
 - [docs/DETAIL.md](docs/DETAIL.md)：插件详情页内容。
 - [docs/README.md](docs/README.md)：文档索引。
+- [docs/OPERATIONS.md](docs/OPERATIONS.md)：恢复与备份规则（仓库被覆盖过一次）。
 
 
