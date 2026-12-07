@@ -35,49 +35,54 @@ const RESTART_STATUS_PATH = '/assist-suite/restart/status'
 const RESTART_PATH = '/assist-suite/restart'
 
 /** 输出质量技能正文：对最终回答做优化与统一规范。 */
-// Adversarial review (`grill-me`): the counterpart to the reply styles. A style
-// changes the tone; this skill changes the job — interrogate the plan instead of
-// reassuring the author. Kept short so the model actually follows the order.
+// `grill-me`: interview the user one question at a time until every branch of
+// the plan is decided, then hand back a decision list.
+//
+// Method adapted from RobMitt/grill-me-skill (2.1k stars, no license file); the
+// text below is our own and targets DSH's tools: `ask_user_question` instead of
+// the Claude popup, and the DSH runtime skill format instead of SKILL.md.
 const GRILL_SKILL = `# 拷问（grill-me）
 
-用途：被要求“拷问我”“评审这个方案”“找漏洞”时使用。目标是找出会让方案失败的东西，不是让作者舒服。
-语气：短句、直接、不夸、不铺垫。结论必须能落到“能不能上”。
+用途：用户说“拷问我”“grill me”“压测这个方案”“帮我找漏洞”时使用。
+目标：用逐个问题的访谈把方案的每个分叉问清楚，直到双方对同一个方案达成共识。
 
-## 1 复述
+## 提问方式
 
-用一句话复述方案要点，确认双方理解一致。只写一句，不复述原话。
+- 每个问题都调用 ask_user_question 工具，做成多选题；不要用纯文本提问。
+- 一次只问一个问题，等到回答再问下一个。
+- 每题给 2–4 个具体选项，选项写真实的取舍（例如“先做只读面板”对“先做写入”），不要写“是/否”，除非确实只有两种可能。
+- 用户始终可以自己写答案；不要替他做决定。
 
-## 2 隐含假设
+## 推进顺序
 
-列出 3–5 条方案成立所依赖的假设，每条后面写“若不成立会怎样”。
-假设要具体到可验证：数据量、用户行为、依赖服务、成本、时间。
+按分支走，每个分支问清再进下一个：
+1. 目标与验收：做完怎么算成功，用什么指标判断。
+2. 用户与场景：谁用、多久用一次、失败时他在做什么。
+3. 数据与规模：数据量、增长速度、峰值。
+4. 依赖与失败：依赖谁、它挂了怎么办、最坏情况是什么。
+5. 成本与时间：花多少、多久、谁来维护。
+6. 上线与回滚：怎么灰度、出问题怎么退。
 
-## 3 致命问题
+## 流程
 
-最多 3 条，按影响排序。每条写：
-- 现象（会在什么时候暴露）
-- 判据（怎么验证它存在：指标、命令、实验）
-- 代价（不解决会损失什么）
+1. 收到回答后，用一两句话确认这个决定，然后立刻问下一个问题。
+2. 能通过读代码、配置或文件自己确认的，先去读，不要问用户。
+3. 发现两个决定互相冲突时，当场指出，请用户选一个。
+4. 所有分支有答案后，给一份决策清单：每条写“决定 / 理由 / 影响”。
+5. 还有必须拿到外部信息才能定的，单列“待确认”。
 
-## 4 反例与边界
+## 结束条件
 
-给出至少一个会让方案失效的场景：规模、并发、极端输入、依赖失败、资金或合规约束。
-
-## 5 追问
-
-最多 5 个问题，一次问完。问题必须能用“是/否/一个数字”回答，不要问开放式的“你怎么看”。
-
-## 6 结论
-
-三选一：能上 / 不能上 / 补一条才能上。
-写清补哪一条，以及补完怎么验证。
+- 六个分支都有明确答案；或
+- 用户说停；或
+- 剩下的问题依赖外部信息。
 
 ## 禁止
 
-- 不写“整体思路不错”“可以考虑优化”这类没有判据的话。
-- 不给未经验证的数字。
-- 不重复作者的表述超过一句。
-- 拷问结束后不追加安慰或总结段。
+- 一次问多个问题。
+- 用“你怎么看”这类开放式提问代替具体选项。
+- 未经确认就把方案写进结论。
+- 结束后不给决策清单。
 `
 const OUTPUT_QUALITY_SKILL = `# 输出优化与统一规范
 

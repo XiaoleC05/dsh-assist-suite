@@ -97,8 +97,9 @@ test('the fused entry registers the memory tools, panel routes, input routes and
 
   assert.deepEqual(harness.skills.map(skill => skill.name), ['output-quality', 'grill-me'])
   const grill = harness.skills.find(skill => skill.name === 'grill-me')
-  assert.match(grill.content, /隐含假设/)
-  assert.match(grill.content, /能不能上/)
+  assert.match(grill.content, /ask_user_question/)
+  assert.match(grill.content, /决策清单/)
+  assert.match(grill.content, /一次只问一个问题/)
   assert.equal(harness.events.includes('llm/stream'), false, 'no model-stream hook is registered')
 })
 

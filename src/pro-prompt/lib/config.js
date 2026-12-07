@@ -38,7 +38,7 @@ export const DEFAULTS = Object.freeze({
     { label: '给个例子', text: '给一个具体例子，说明它怎么用。' },
     { label: '最小步骤', text: '只给最小可执行步骤，按顺序列出，不要解释。' },
     { label: '先说结论', text: '先给结论，再给理由，控制在五行以内。' },
-    { label: '拷问我', text: '用 grill-me 技能拷问这个方案：先列隐含假设和致命问题，再给反例和追问，最后给能不能上的结论。' },
+    { label: '拷问我', text: '用 grill-me 逐个问题拷问这个方案：一次只问一个问题，每题给具体选项，问完给决策清单。' },
   ]),  polish: 'auto',
   // Structure mode may spend a second call on an adversarial review; 'auto' only
   // does that when the first answer still carries placeholder tokens.
@@ -178,6 +178,7 @@ export function resolveConfig(raw) {
   });
   return { config, warnings };
 }
+
 
 
 
