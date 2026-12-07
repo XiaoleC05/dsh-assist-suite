@@ -77,3 +77,30 @@ test('an empty env file path stays empty', () => {
   const { config } = resolveConfig({ apiKeyEnvFile: '   ' });
   assert.equal(config.apiKeyEnvFile, '');
 });
+
+test('quick prompts normalize strings, objects, and a bad list', () => {
+  const clean = resolveConfig({});
+  assert.equal(clean.config.quickPrompts.length, 4);
+  assert.equal(clean.config.quickPrompts[0].label, '没看懂，重讲');
+  assert.match(clean.config.quickPrompts[0].text, /大白话/);
+
+  const custom = resolveConfig({
+    quickPrompts: [
+      '直接给结论',
+      { label: '太长标签超过十二个字', text: '  给例子  ' },
+      { label: '', text: '' },
+      42,
+    ],
+  });
+  assert.deepEqual(custom.config.quickPrompts, [
+    { label: '直接给结论', text: '直接给结论' },
+    { label: '太长标签超过十二个字'.slice(0, 12), text: '给例子' },
+  ]);
+
+  const many = resolveConfig({ quickPrompts: Array.from({ length: 9 }, (_, index) => '提示 ' + index) });
+  assert.equal(many.config.quickPrompts.length, 6, 'list is capped');
+
+  const empty = resolveConfig({ quickPrompts: [] });
+  assert.equal(empty.config.quickPrompts.length, 4, 'empty list falls back to the defaults');
+  assert.ok(empty.warnings.some(warning => warning.includes('quickPrompts')));
+});

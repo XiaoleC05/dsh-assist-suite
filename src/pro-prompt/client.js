@@ -111,7 +111,10 @@ window.__ModuleLoader__.load({
       constraintsSummary: '查看 {n} 条约束',
       privacy: '不保存提示词、音频或历史记录；不创建额外存储空间。',
       version: '版本 {v}',
-      composerOptimizeTitle: '优化输入（{mode}）',
+      composerQuick: '预设提问（点击选择，直接发送）',
+      quickSent: '已发送预设提问',
+      quickInserted: '输入框已有内容，预设问题已插入光标处',
+      quickFailed: '预设提问发送失败，请手动输入',      composerOptimizeTitle: '优化输入（{mode}）',
       composerVoice: '语音输入',
       composerVoiceStop: '停止录音并识别',
       composerKeyMissing: '语音输入（未配置识别密钥）',
@@ -249,6 +252,12 @@ window.__ModuleLoader__.load({
       }, children);
     }
 
+    function ChatIcon(props) {
+      const size = props && props.size ? props.size : 16;
+      return h(Icon, { size },
+        h('path', { d: 'M4.5 5.5h15v10h-9l-4 3v-3h-2z' }),
+      );
+    }
     function SparklesIcon(props) {
       const size = props && props.size ? props.size : 16;
       return h(Icon, { size },
@@ -837,6 +846,30 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    /**
+     * Send one preset prompt from the composer.
+     *
+     * An empty draft is replaced and submitted; a non-empty draft is left alone
+     * (never sent by accident) and the prompt is inserted at the cursor.
+     * @returns {'sent'|'inserted'|'failed'}
+     */
+    function sendQuickPrompt(inputActions, currentDraft, text) {
+      const prompt = typeof text === 'string' ? text.trim() : '';
+      if (prompt === '') return 'failed';
+      if (inputActions === undefined || inputActions === null) return 'failed';
+      const draft = typeof currentDraft === 'string' ? currentDraft : '';
+      const canReplaceAndSend = draft.trim() === ''
+        && typeof inputActions.setDraft === 'function'
+        && typeof inputActions.submit === 'function';
+      if (canReplaceAndSend) {
+        inputActions.setDraft(prompt);
+        setTimeout(function () {
+          try { inputActions.submit(); } catch { /* submission phases may refuse */ }
+        }, 0);
+        return 'sent';
+      }
+      return applyComposerText(inputActions, draft, prompt, 'insert') ? 'inserted' : 'failed';
+    }
     // ------------------------------------------------------------------
     // composer hooks
     // ------------------------------------------------------------------
@@ -1165,6 +1198,17 @@ window.__ModuleLoader__.load({
 
       const optimize = useOptimizeController({ studio, t, flash, inputActions, draftRef });
       const voice = useVoiceController({ studio, t, flash, inputActions, draftRef });
+      const quickPrompts = state.status === 'ready' && state.server !== null && typeof state.server === 'object'
+        && Array.isArray(state.server.quickPrompts)
+        ? state.server.quickPrompts.filter(entry => entry !== null && typeof entry === 'object'
+          && typeof entry.label === 'string' && typeof entry.text === 'string' && entry.text !== '')
+        : [];
+      const [quickOpen, setQuickOpen] = React.useState(false);
+      const quickSend = React.useCallback(function (text) {
+        const outcome = sendQuickPrompt(inputActions, draftRef.current, text);
+        setQuickOpen(false);
+        flash(outcome === 'sent' ? t('quickSent') : outcome === 'inserted' ? t('quickInserted') : t('quickFailed'));
+      }, [inputActions, flash, t]);
       const recording = voice.phase === 'recording';
       const voiceBusy = voice.phase === 'requesting' || voice.phase === 'processing';
       const asrMissing = state.status === 'ready' && state.server.asrConfigured !== true;
@@ -1177,6 +1221,29 @@ window.__ModuleLoader__.load({
             : t('composerVoice');
 
       return h(React.Fragment, null,
+        quickPrompts.length > 0 ? h('div', { className: 'pp-quick-wrap' },
+          h('button', {
+            type: 'button',
+            className: clsx('pp-composer-btn', quickOpen ? 'pp-composer-btn-active' : ''),
+            'aria-label': t('composerQuick'),
+            title: t('composerQuick'),
+            'aria-expanded': quickOpen,
+            'aria-haspopup': 'menu',
+            onMouseDown: function (event) { event.preventDefault(); },
+            onClick: function () { setQuickOpen(!quickOpen); },
+          }, h(ChatIcon, { size: 16 })),
+          quickOpen ? h('div', { className: 'pp-quick-menu', role: 'menu' },
+            quickPrompts.map(function (entry, index) {
+              return h('button', {
+                key: String(index),
+                type: 'button',
+                role: 'menuitem',
+                className: 'pp-quick-item',
+                title: entry.text,
+                onMouseDown: function (event) { event.preventDefault(); },
+                onClick: function () { quickSend(entry.text); },
+              }, entry.label);
+            })) : null) : null,
         h('button', {
           type: 'button',
           className: 'pp-composer-btn',
@@ -1769,7 +1836,11 @@ window.__ModuleLoader__.load({
 .pp-account-balance { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-account-text { min-width: 0; }
 .pp-account-refresh { border: 0.5px solid var(--dsw-alias-border-l2, #3a3f47); background: transparent; color: inherit; border-radius: 6px; padding: 0 6px; line-height: 18px; cursor: pointer; font-size: 11.5px; }
-.pp-account-refresh:disabled { opacity: 0.5; cursor: default; }.pp-card-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
+.pp-account-refresh:disabled { opacity: 0.5; cursor: default; }.pp-quick-wrap { position: relative; display: inline-flex; }
+.pp-composer-btn-active { color: var(--dsw-alias-brand-primary, #4f7cff); }
+.pp-quick-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; min-width: 140px; padding: 6px; border-radius: 10px; border: 0.5px solid var(--dsw-alias-border-l2, #3a3f47); background: var(--dsw-alias-bg-layer-2, #1b1e23); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+.pp-quick-item { text-align: left; padding: 6px 8px; border-radius: 6px; border: 0; background: transparent; color: var(--dsw-alias-label-primary, #e6e8eb); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.pp-quick-item:hover { background: var(--dsw-alias-bg-layer-3, #24282f); }.pp-card-desc { margin: 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .pp-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 999px; color: var(--dsw-alias-label-secondary, #8a8f98); white-space: nowrap; }
 .pp-badge-on { color: var(--dsw-alias-state-success-primary, #1a7f37); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 45%, transparent); }
 .pp-badge-off { color: var(--dsw-alias-state-warn-primary, #9a6700); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #9a6700) 45%, transparent); }
@@ -1873,6 +1944,7 @@ window.__ModuleLoader__.load({
         formatElapsed,
         arrayBufferToBase64,
         applyComposerText,
+        sendQuickPrompt,
         VoiceRecorder,
         blobToVoiceAudio,
         chooseRecorderMimeType,
@@ -1983,6 +2055,11 @@ window.__ModuleLoader__.load({
     };
   },
 });
+
+
+
+
+
 
 
 

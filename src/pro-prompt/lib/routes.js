@@ -155,6 +155,7 @@ function buildStatus(voiceStatus, context) {
     defaultMode: context.getDefaultMode(),
     defaultPersisted: context.getDefaultPersisted ? context.getDefaultPersisted() : true,
     modes: MODES.map(id => ({ id, label: MODE_LABELS[id] })),
+    quickPrompts: Array.isArray(context.config.quickPrompts) ? context.config.quickPrompts : [],
     version: context.version,
   };
 }
@@ -444,5 +445,6 @@ export function registerRoutes(ctx, options) {
 }
 
 export const internals = { originProblem, readJsonBody, mapError, safeMessage, buildKeyView, methodList, MAX_BODY_BYTES, MAX_VOICE_BODY_BYTES, MAX_KEY_BODY_BYTES };
+
 
 

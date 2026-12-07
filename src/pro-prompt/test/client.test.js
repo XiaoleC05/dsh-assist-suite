@@ -331,3 +331,31 @@ test('the panel renders the key card first, then mode, voice, and optimize cards
   assert.ok(texts.includes('连接与密钥'));
   assert.ok(texts.includes('一个 SiliconFlow 密钥同时用于语音识别与提示词优化，保存后立即生效。'));
 });
+
+test('a preset prompt is sent on an empty draft and never sends a live draft', async () => {
+  const replaced = [];
+  const submitted = [];
+  const empty = {
+    setDraft(value) { replaced.push(value); },
+    submit() { submitted.push(true); },
+  };
+  assert.equal(browser.sendQuickPrompt(empty, '', '没有看懂你的回答，用大白话直观的语言再讲一遍。'), 'sent');
+  assert.deepEqual(replaced, ['没有看懂你的回答，用大白话直观的语言再讲一遍。']);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(submitted.length, 1, 'submit runs after the draft is written');
+
+  const inserted = [];
+  const busyDraft = {
+    setDraft(value) { inserted.push(value); },
+    captureInsertion() { return { start: 2, end: 2 }; },
+    insertText(text, span) { inserted.push(text + '@' + span.start); return true; },
+    submit() { submitted.push(true); },
+  };
+  assert.equal(browser.sendQuickPrompt(busyDraft, '我自己的半句话', '给个例子'), 'inserted');
+  assert.deepEqual(inserted, ['给个例子@2']);
+  assert.equal(submitted.length, 1, 'a live draft is never submitted');
+
+  assert.equal(browser.sendQuickPrompt(empty, '', '   '), 'failed');
+  assert.equal(browser.sendQuickPrompt(null, '', '给个例子'), 'failed');
+  assert.equal(browser.STRINGS.composerQuick, '预设提问（点击选择，直接发送）');
+});

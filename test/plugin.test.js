@@ -116,6 +116,8 @@ test('the input-enhancement status route answers with the current version and ke
   const payload = JSON.parse(response.body)
   assert.equal(payload.ok, true)
   assert.equal(payload.data.version, '1.5.0')
+  assert.equal(payload.data.quickPrompts.length, 4, 'the composer gets the preset prompts')
+  assert.equal(typeof payload.data.quickPrompts[0].text, 'string')
   assert.equal(payload.data.key.ref, 'SILICONFLOW_API_KEY')
   assert.equal(typeof payload.data.key.canSave, 'boolean')
   assert.equal(JSON.stringify(payload).includes('sk-'), false, 'the status must never carry a key')
@@ -273,3 +275,4 @@ test('the account route asks for a key instead of calling the provider', async (
   assert.equal(response.statusCode, 409)
   assert.equal(JSON.parse(response.body).error.code, 'KEY_REQUIRED')
 })
+

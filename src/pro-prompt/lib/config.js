@@ -32,7 +32,13 @@ export const DEFAULTS = Object.freeze({
   maxPromptChars: 20000,
   maxOutputTokens: 2048,
   // 'auto' skips the polish call when the transcript already reads clean.
-  polish: 'auto',
+  // Quick prompts: one click sends the whole sentence from the composer.
+  quickPrompts: Object.freeze([
+    { label: '没看懂，重讲', text: '没有看懂你的回答，用大白话直观的语言再讲一遍。' },
+    { label: '给个例子', text: '给一个具体例子，说明它怎么用。' },
+    { label: '最小步骤', text: '只给最小可执行步骤，按顺序列出，不要解释。' },
+    { label: '先说结论', text: '先给结论，再给理由，控制在五行以内。' },
+  ]),  polish: 'auto',
   // Structure mode may spend a second call on an adversarial review; 'auto' only
   // does that when the first answer still carries placeholder tokens.
   review: 'auto',
@@ -53,6 +59,31 @@ export function cleanText(value) {
 }
 
 /** `true` | `false` | `'auto'`; anything else falls back to the default. */
+const MAX_QUICK_PROMPTS = 6;
+const MAX_QUICK_LABEL = 12;
+const MAX_QUICK_TEXT = 300;
+
+/** Accept strings or `{label,text}`, cap the list, and fall back to the defaults. */
+function resolveQuickPrompts(value, warnings) {
+  if (!Array.isArray(value)) return DEFAULTS.quickPrompts;
+  const prompts = [];
+  for (const entry of value) {
+    if (prompts.length >= MAX_QUICK_PROMPTS) break;
+    const raw = typeof entry === 'string' ? { text: entry } : entry;
+    if (raw === null || typeof raw !== 'object') continue;
+    const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, MAX_QUICK_TEXT) : '';
+    if (text === '') continue;
+    const label = typeof raw.label === 'string' && raw.label.trim() !== ''
+      ? raw.label.trim().slice(0, MAX_QUICK_LABEL)
+      : text.slice(0, MAX_QUICK_LABEL);
+    prompts.push({ label, text });
+  }
+  if (prompts.length === 0) {
+    warnings.push('quickPrompts 为空，已回退默认预设');
+    return DEFAULTS.quickPrompts;
+  }
+  return Object.freeze(prompts);
+}
 function resolvePolish(value) {
   if (value === true || value === false) return value;
   const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -142,7 +173,9 @@ export function resolveConfig(raw) {
     maxOutputTokens: clampInt(input.maxOutputTokens, 128, 8192, DEFAULTS.maxOutputTokens),
     polish: resolvePolish(input.polish),
     review: resolveReview(input.review),
+    quickPrompts: resolveQuickPrompts(input.quickPrompts, warnings),
   });
   return { config, warnings };
 }
+
 
